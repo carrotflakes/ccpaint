@@ -1,0 +1,378 @@
+/* 画面の部品はすべて無彩色にする。色が付いて見えるのは、絵と色見本だけ */
+:root {
+  color-scheme: dark;
+  --panel: #262626;
+  --control: #363636;
+  --hover: #424242;
+  --row: #4a4a4a;
+  --line: #444;
+  --text: #ececec;
+  --muted: #b4b4b4;
+  --on: #ececec;
+  --on-text: #1d1d1d;
+  --error: #7d2424;
+  --rail: 64px;
+  --side: 264px;
+  font: 13px/1.4 "Yu Gothic UI", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: #3d3d3d; /* display.wgsl の OUTSIDE と同じ */
+  color: var(--text);
+  user-select: none;
+}
+
+#icons { display: none; }
+button svg, #paper-row svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+/* --- 部品 --- */
+
+button {
+  min-height: 40px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--control);
+  color: inherit;
+  font: inherit;
+}
+button:hover:not(:disabled) { background: var(--hover); }
+button:disabled { opacity: 0.35; }
+button[aria-pressed="true"], button[aria-pressed="true"]:hover:not(:disabled) { background: var(--on); color: var(--on-text); }
+button.wide { width: 100%; margin-top: 6px; }
+:focus-visible { outline: 2px solid var(--on); outline-offset: 2px; }
+
+/* 指やペンでも押せる大きさの、絵だけのボタン */
+.tool {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 8px;
+  background: none;
+}
+
+h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+h2 .note { float: right; margin: 0; font-weight: 400; font-variant-numeric: tabular-nums; }
+h2.small { margin: 10px 0 6px; font-weight: 400; color: var(--muted); }
+.note { margin: 6px 0 0; color: var(--muted); }
+
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.row.three { grid-template-columns: repeat(3, 1fr); }
+.row.actions { margin-top: 10px; }
+
+input[type="range"] { accent-color: var(--on); }
+.field { display: grid; grid-template-columns: 1fr auto; margin-top: 8px; }
+.field output { color: var(--muted); font-variant-numeric: tabular-nums; }
+.field input[type="range"] { grid-column: 1 / -1; width: 100%; height: 24px; margin: 0; }
+.check { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-top: 4px; }
+.check input { width: 16px; height: 16px; margin: 0; accent-color: var(--on); }
+.check input[type="color"] { width: 44px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 5px; background: none; }
+
+summary { min-height: 32px; padding: 7px 0; color: var(--muted); }
+
+section + section { border-top: 1px solid var(--line); }
+
+/* 押すと開く小窓。外を押すと閉じる */
+.popup {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 14px;
+  overflow-y: auto;
+  max-height: calc(100vh - 16px);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: inherit;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.4);
+}
+.popup section + section { margin-top: 14px; padding-top: 14px; }
+
+.bar {
+  position: fixed;
+  z-index: 1;
+  display: flex;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+/* --- 左の道具 --- */
+
+/* パネルはキャンバスに重ねる。隠したときに絵が動かない */
+.panel {
+  position: fixed;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  overflow-y: auto;
+  background: var(--panel);
+}
+#tools {
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: var(--rail);
+  padding: 8px 0;
+  border-right: 1px solid var(--line);
+  scrollbar-width: none;
+}
+#tool-list { display: grid; gap: 2px; }
+#tools hr { flex: none; width: 28px; margin: 5px 0; border: 0; border-top: 1px solid var(--line); }
+#tools output { color: var(--muted); font-variant-numeric: tabular-nums; }
+#tools .spacer { flex: 1; }
+#size {
+  flex: 1 1 110px;
+  width: 44px;
+  min-height: 70px;
+  max-height: 260px;
+  margin: 4px 0;
+  writing-mode: vertical-lr;
+  direction: rtl; /* 上へ動かすと太くなる */
+  touch-action: none;
+}
+#size:disabled { opacity: 0.35; }
+
+/* --- 右のパネル --- */
+
+#sidebar {
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  width: var(--side);
+  border-left: 1px solid var(--line);
+  scrollbar-width: thin;
+}
+#sidebar section { flex: none; padding: 14px; }
+
+#extension-errors {
+  flex: none;
+  margin: 14px 14px 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--error);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+#extension-errors div + div { margin-top: 8px; }
+
+#color-row { display: flex; gap: 8px; }
+#color-current { flex: 1; min-height: 44px; border: 1px solid var(--line); border-radius: 8px; }
+#color-current:hover { border-color: var(--muted); }
+#pick:not([aria-pressed="true"]) { background: var(--control); }
+
+.swatches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+#palette { max-height: 222px; margin: -4px; padding: 4px; overflow-y: auto; scrollbar-width: none; }
+.swatch { min-height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 5px; }
+.swatch[aria-pressed="true"] { outline: 2px solid var(--on); outline-offset: 1px; }
+.swatch.empty { opacity: 0.5; }
+#palette-keep { display: grid; place-items: center; border: 1px dashed var(--muted); background: none; }
+#palette-keep svg { width: 16px; height: 16px; }
+
+#brush-current { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 44px; padding: 0 10px; anchor-name: --brush; }
+#brush-current span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#brush-current canvas { flex: none; width: 100px; height: 24px; }
+#brush-popover { position-anchor: --brush; top: anchor(top); right: calc(anchor(left) + 22px); width: 264px; }
+#brushes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#brushes button { display: grid; align-content: space-between; height: 52px; padding: 5px 7px 3px; text-align: left; overflow: hidden; }
+#brushes span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.2; }
+#brushes canvas { width: 100px; height: 24px; }
+#brush-details { margin-top: 4px; }
+
+/* 残りの高さをレイヤー一覧に使う */
+#sidebar .grow { flex: 1 0 auto; display: flex; flex-direction: column; min-height: 346px; padding-bottom: 6px; }
+.grow .field { margin: 0; }
+#layers {
+  flex: 1 1 0;
+  min-height: 138px;
+  margin: 8px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  touch-action: none;
+  scrollbar-width: thin;
+}
+#layers li { padding-left: calc(var(--depth) * 14px); }
+#layers li, #paper-row { display: flex; align-items: center; gap: 8px; height: 46px; padding-right: 10px; border-radius: 6px; }
+#layers li.active { background: var(--row); }
+#layers li.active .name { font-weight: 600; }
+#layers li.hidden-layer .name { color: var(--muted); }
+#layers li.hidden-layer .thumbnail { opacity: 0.4; }
+#layers li.drop-above { box-shadow: inset 0 2px var(--on); }
+#layers li.drop-below { box-shadow: inset 0 -2px var(--on); }
+#layers li.drop-inside { box-shadow: inset 0 0 0 2px var(--on); }
+#layers li.holds-active { box-shadow: inset 3px 0 var(--muted); }
+#mode-row { display: flex; gap: 4px; margin-bottom: 6px; }
+#layerMode { flex: 1; min-width: 0; height: 40px; padding: 0 8px; border: 0; border-radius: 6px; background: var(--control); color: inherit; font: inherit; }
+#layers .label { display: grid; flex: 1; min-width: 0; line-height: 1.3; }
+#layers .mode { font-size: 12px; color: var(--muted); }
+#layers li.active .mode { color: inherit; }
+#layers .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#layers input { width: 100%; font: inherit; }
+#layers .eye, #layers .fold, .adjust-mark { display: grid; flex: none; place-items: center; width: 34px; height: 44px; padding: 0; background: none; color: inherit; }
+#layers .fold, .adjust-mark { width: 45px; }
+#layers .eye svg, #paper-row svg, #layers .locked { width: 18px; height: 18px; }
+#layers svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.adjust-mark svg { width: 22px; height: 22px; }
+/* 下のレイヤーへ折れ曲がる線 */
+.clip-mark { flex: none; align-self: start; width: 7px; height: 32px; margin: 14px -4px 0 0; border: solid var(--muted); border-width: 2px 0 0 2px; border-radius: 4px 0 0; }
+#layers li.active .clip-mark { border-color: var(--on); }
+.mask { flex: none; line-height: 0; border-radius: 3px; }
+.mask .thumbnail { width: 30px; background: #1d1d1d; }
+.mask.editing { outline: 2px solid var(--on); outline-offset: 1px; }
+/* 白い絵の具も黒い線も見える明るさ */
+.thumbnail { flex: none; width: 45px; height: 30px; border-radius: 3px; object-fit: contain; background: #cfcfcf; }
+.thumbnail.white { background: #fff; }
+
+#paper-row svg { margin-right: 8px; }
+#paper-row { flex: none; position: relative; padding-left: 8px; color: var(--muted); }
+#paper-row input { position: absolute; inset: 0; margin: 0; opacity: 0; }
+#paper-row:has(:focus-visible) { outline: 2px solid var(--on); outline-offset: -2px; }
+#paper-row input:checked ~ .hidden, #paper-row input:not(:checked) ~ .shown { display: none; }
+#paper-row input:not(:checked) ~ .thumbnail { opacity: 0.4; }
+
+#layer-actions { display: flex; flex: none; margin: 4px -6px 0; }
+#layer-actions .tool { flex: 1; width: auto; }
+
+/* --- キャンバスの上 --- */
+
+/* 指やペンでの操作をスクロールやズームに取られないようにする */
+#canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+
+/* 囲んでいる途中の形。どんな色の上でも見えるよう、白の上に黒の破線を重ねる */
+#outline, #frame { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#outline path, #frame path { fill: none; stroke: white; }
+#outline path + path, #frame path + path { stroke: #1a1a1a; stroke-dasharray: 5; }
+#frame rect, #frame circle { fill: white; stroke: #1a1a1a; stroke-width: 1.5; }
+
+#view-bar { right: calc(var(--side) + 12px); bottom: 12px; }
+#view-state { min-width: 92px; background: none; font-variant-numeric: tabular-nums; }
+#view-menu { right: calc(var(--side) + 12px); bottom: 68px; width: 200px; }
+
+#selection-bar {
+  top: 12px;
+  left: calc(50% + (var(--rail) - var(--side)) / 2);
+  gap: 4px;
+  padding: 4px;
+  transform: translateX(-50%);
+}
+#selection-bar button { white-space: nowrap; }
+
+#menu { left: calc(var(--rail) + 8px); top: 8px; width: 280px; }
+#stats { font-variant-numeric: tabular-nums; }
+#stats div { display: flex; justify-content: space-between; gap: 8px; }
+#stats span { color: var(--muted); }
+#stats b { font-weight: 500; }
+
+#layer-menu { right: calc(var(--side) + 8px); bottom: 8px; width: 240px; }
+#layer-menu .wide:first-child { margin-top: 0; }
+
+/* 絵を隠しにくいよう、右のパネルの脇に置く */
+.float {
+  position: fixed;
+  z-index: 1;
+  top: 12px;
+  right: calc(var(--side) + 12px);
+  width: 260px;
+  max-height: calc(100vh - 92px);
+  overflow-y: auto;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+#color-popover { top: 8px; right: calc(var(--side) + 8px); width: 288px; }
+#color-field {
+  position: relative;
+  height: 240px;
+  border-radius: 6px;
+  background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(var(--hue) 100% 50%));
+  cursor: crosshair;
+  touch-action: none;
+}
+#color-thumb {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  margin: -10px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #000;
+  pointer-events: none;
+}
+#color-hue {
+  width: 100%;
+  height: 28px;
+  margin: 14px 0;
+  appearance: none;
+  border-radius: 6px;
+  background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+  touch-action: none;
+}
+#color-hue::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 34px;
+  border: 3px solid #fff;
+  border-radius: 5px;
+  box-shadow: 0 0 0 1px #000;
+}
+#color-compare { display: flex; height: 40px; }
+#color-before, #color-after { flex: 1; border-radius: 6px 0 0 6px; }
+#color-after { margin-right: 10px; border-radius: 0 6px 6px 0; }
+#color {
+  width: 96px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--control);
+  color: inherit;
+  font: inherit;
+}
+
+.message {
+  position: fixed;
+  z-index: 2;
+  bottom: 72px;
+  left: calc(50% + (var(--rail) - var(--side)) / 2);
+  max-width: min(480px, calc(100vw - var(--rail) - var(--side) - 32px));
+  padding: 10px 16px;
+  transform: translateX(-50%);
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+}
+#error { bottom: 124px; background: var(--error); user-select: text; }
+
+dialog {
+  width: 320px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: inherit;
+}
+dialog::backdrop { background: rgb(0 0 0 / 0.4); }
+dialog .field { align-items: center; }
+dialog .row { margin-top: 18px; }
+dialog select, dialog input[type="number"] { width: 190px; height: 36px; font: inherit; }

@@ -1,0 +1,22 @@
+{
+  "name": "ccpaint",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "npm run typecheck && vite build",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
+    "test": "vitest run",
+    "test:e2e": "node tests/e2e.mjs",
+    "check:extensions": "npm run typecheck && vitest run tests/extensions.test.ts && node tests/e2e.mjs 拡張"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@webgpu/types": "^0.1.74",
+    "playwright-core": "^1.57.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

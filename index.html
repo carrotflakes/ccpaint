@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>ccpaint</title>
+  </head>
+  <body>
+    <svg id="icons" aria-hidden="true">
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" /></symbol>
+      <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20c1-5 3-9 6-12l4-4 6 6-4 4c-3 3-7 5-12 6zM4 20l7-7" /><circle cx="12" cy="12" r="1.4" /></symbol>
+      <symbol id="i-erase" viewBox="0 0 24 24"><path d="m4 15 9-10 7 6-8 9H8zM9 9.5l7 6.5M12 20h8" /></symbol>
+      <symbol id="i-fill" viewBox="0 0 24 24"><path d="m5 12 8-8 7 7-8 8zM5 12h14M10 7 7 3M21 15c1 2 1.5 3 .5 4" /></symbol>
+      <symbol id="i-wand" viewBox="0 0 24 24"><path d="m4 20 10-10M16 3v4M14 5h4M20 10v3M18.5 11.5h3M8 4v3M6.5 5.5h3" /></symbol>
+      <symbol id="i-lasso" viewBox="0 0 24 24"><path stroke-dasharray="3 2.5" d="M12 4c5 0 9 2 9 5.5S17 15 12 15 3 13 3 9.5 7 4 12 4z" /><path d="M7 14c-2 2-1 4 1 4s2 2 0 3" /></symbol>
+      <symbol id="i-rect" viewBox="0 0 24 24"><path stroke-dasharray="3 2.5" d="M4 6h16v12H4z" /></symbol>
+      <symbol id="i-move" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" /></symbol>
+      <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 6 4 11l5 5M4 11h10a5 5 0 0 1 0 10h-2" /></symbol>
+      <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 6 5 5-5 5M20 11H10a5 5 0 0 0 0 10h2" /></symbol>
+      <symbol id="i-pick" viewBox="0 0 24 24"><path d="m4 20 1-4 8-8 3 3-8 8zM12 7l5 5M14 8l3-4c2-2 5 1 3 3l-4 3" /></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
+      <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14" /></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><path d="M8 8h12v12H8zM16 8V4H4v12h4" /></symbol>
+      <symbol id="i-merge" viewBox="0 0 24 24"><path d="M12 3v11M8 10l4 4 4-4M4 19h16" /></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13" /></symbol>
+      <symbol id="i-flip" viewBox="0 0 24 24"><path d="M12 3v18M9 7 3 17h6zM15 7l6 10h-6z" /></symbol>
+      <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></symbol>
+      <symbol id="i-group" viewBox="0 0 24 24"><path d="M3 18V6h6l2 2h10v10zM12 11v5M9.5 13.5h5" /></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 18V6h6l2 2h10v10z" /></symbol>
+      <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="M3 18V6h6l2 2h8v3M3 18l3-7h16l-3 7z" /></symbol>
+      <symbol id="i-adjust" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h7M15 17h5" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="12" r="2" /><circle cx="13" cy="17" r="2" /></symbol>
+      <symbol id="i-clip" viewBox="0 0 24 24"><path d="M7 4v11h9M12 11l4 4-4 4M4 21h16" /></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3" /></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3" /></symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12c3-5 6-7 10-7s7 2 10 7c-3 5-6 7-10 7s-7-2-10-7z" /><circle cx="12" cy="12" r="3" /></symbol>
+      <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 10c3 4 6 5.5 9 5.5s6-1.5 9-5.5M12 15.5V19M6.5 14 4.5 17M17.5 14l2 3" /></symbol>
+    </svg>
+
+    <nav id="tools" class="panel" aria-label="道具">
+      <button class="tool" popovertarget="menu" title="メニュー" aria-label="メニュー"><svg><use href="#i-menu" /></svg></button>
+      <hr />
+      <button id="useInk" class="tool" title="ブラシ(B)" aria-label="ブラシ"><svg><use href="#i-pen" /></svg></button>
+      <button id="useEraser" class="tool" title="消しゴム(E)" aria-label="消しゴム"><svg><use href="#i-erase" /></svg></button>
+      <div id="tool-list">
+        <button class="tool" data-tool="fill" title="塗りつぶし(G): 線で囲まれた所を塗る" aria-label="塗りつぶし"><svg><use href="#i-fill" /></svg></button>
+        <button class="tool" data-tool="wand" title="自動選択(W): 線で囲まれた所を選ぶ" aria-label="自動選択"><svg><use href="#i-wand" /></svg></button>
+        <button class="tool" data-tool="lasso" title="投げ縄(L): 囲んだ形を選ぶ" aria-label="投げ縄"><svg><use href="#i-lasso" /></svg></button>
+        <button class="tool" data-tool="rect" title="長方形(M): 長方形に選ぶ" aria-label="長方形"><svg><use href="#i-rect" /></svg></button>
+        <button class="tool" data-tool="move" title="移動と変形(V): 選んだ所を動かす・拡大する・回す" aria-label="移動と変形"><svg><use href="#i-move" /></svg></button>
+      </div>
+      <hr />
+      <label for="size">太さ</label>
+      <input id="size" type="range" min="0" max="1000" step="1" title="[ と ] でも変更" />
+      <output id="size-value"></output>
+      <span class="spacer"></span>
+      <button id="undo" class="tool" title="元に戻す(Ctrl+Z)" aria-label="元に戻す"><svg><use href="#i-undo" /></svg></button>
+      <button id="redo" class="tool" title="やり直す(Ctrl+Shift+Z / Ctrl+Y)" aria-label="やり直す"><svg><use href="#i-redo" /></svg></button>
+    </nav>
+
+    <aside id="sidebar" class="panel" aria-label="色とレイヤー">
+      <div id="extension-errors" role="alert" hidden></div>
+      <section>
+        <div id="color-row">
+          <button id="color-current" popovertarget="color-popover" aria-label="今の色。押すと色を作る"></button>
+          <button id="pick" class="tool" title="絵から色を拾う(I、または Alt を押しながら)" aria-label="絵から色を拾う"><svg><use href="#i-pick" /></svg></button>
+        </div>
+        <h2 class="small">最近使った色</h2>
+        <div id="recent-colors" class="swatches"></div>
+        <h2 class="small">パレット</h2>
+        <div id="palette" class="swatches"><button id="palette-keep" class="swatch"></button></div>
+      </section>
+      <section>
+        <h2 id="tool-name"></h2>
+        <div id="brush-options">
+          <button id="brush-current" popovertarget="brush-popover" title="押すと、ブラシの一覧を開く"><span></span><canvas aria-hidden="true"></canvas></button>
+          <details id="brush-details">
+            <summary>くわしい設定</summary>
+            <label class="field">手ぶれ補正 <output id="smoothing-value"></output>
+              <input id="smoothing" type="range" min="0" max="100" /></label>
+            <label class="field">最小の太さ <output id="minSize-value"></output>
+              <input id="minSize" type="range" min="0" max="100" /></label>
+            <label class="field">入り <output id="taperIn-value"></output>
+              <input id="taperIn" type="range" min="0" max="300" step="5" /></label>
+            <label class="field">抜き <output id="taperOut-value"></output>
+              <input id="taperOut" type="range" min="0" max="300" step="5" /></label>
+            <div id="brush-params"></div>
+            <button id="redraw" class="wide" title="R">直前の線を今の設定で描き直す</button>
+            <button id="brushReset" class="wide">このブラシを初期設定に戻す</button>
+          </details>
+        </div>
+        <div id="region-params"></div>
+        <div id="select-settings">
+          <div id="select-modes" class="row three">
+            <button data-mode="new">新しく</button>
+            <button data-mode="add" title="Shift を押しながら">足す</button>
+            <button data-mode="subtract" title="Alt を押しながら">削る</button>
+          </div>
+          <button id="selectAll" class="wide" title="Ctrl+A">すべて選ぶ</button>
+        </div>
+        <div id="move-settings">
+          <p class="note" title="Shift を押しながらだと、角は縦横を別々に伸ばし、回転は 15° ごとに止まります">角と辺で拡大縮小、上の丸で回転。選択範囲がなければ、レイヤー全体を動かします。</p>
+          <div class="row actions">
+            <button id="flipSideways">左右に反転</button>
+            <button id="flipUpright">上下に反転</button>
+          </div>
+        </div>
+      </section>
+      <section class="grow">
+        <h2>レイヤー</h2>
+        <div id="mode-row">
+          <select id="layerMode" title="合成モード" aria-label="合成モード"></select>
+          <button id="layerClip" class="tool" title="下のレイヤーにクリッピング: 下に描いてある所だけに見せる" aria-label="下のレイヤーにクリッピング"><svg><use href="#i-clip" /></svg></button>
+          <button id="layerLock" class="tool" title="透明部分を保護: 描いてある所だけ色を変える" aria-label="透明部分を保護"><svg><use href="#i-lock" /></svg></button>
+        </div>
+        <label class="field">不透明度 <output id="layerOpacity-value"></output>
+          <input id="layerOpacity" type="range" min="0" max="100" /></label>
+        <p id="mask-note" class="note" hidden>マスク: 描くと見え、消すと隠れます</p>
+        <ol id="layers"></ol>
+        <label id="paper-row" title="書き出すときは、隠すと背景が透明になる"><input id="paper" type="checkbox" /><svg class="shown"><use href="#i-eye" /></svg><svg class="hidden"><use href="#i-eye-off" /></svg><span class="thumbnail white"></span>白い用紙</label>
+        <div id="layer-actions">
+          <button id="layerAdd" class="tool" title="レイヤーを追加" aria-label="レイヤーを追加"><svg><use href="#i-plus" /></svg></button>
+          <button id="layerGroup" class="tool" title="グループにまとめる(Ctrl+G)" aria-label="グループにまとめる"><svg><use href="#i-group" /></svg></button>
+          <button id="layerCopy" class="tool" title="複製" aria-label="レイヤーを複製"><svg><use href="#i-copy" /></svg></button>
+          <button id="layerMerge" class="tool" title="下のレイヤーと結合" aria-label="下のレイヤーと結合"><svg><use href="#i-merge" /></svg></button>
+          <button id="layerDelete" class="tool" title="レイヤーを削除" aria-label="レイヤーを削除"><svg><use href="#i-trash" /></svg></button>
+          <button id="layer-more" class="tool" popovertarget="layer-menu" title="そのほかの操作" aria-label="レイヤーのそのほかの操作"><svg><use href="#i-more" /></svg></button>
+        </div>
+      </section>
+    </aside>
+
+    <canvas id="canvas"></canvas>
+    <svg id="outline" aria-hidden="true"><path /><path /></svg>
+    <svg id="frame" aria-hidden="true"></svg>
+
+    <div id="view-bar" class="bar" role="toolbar" aria-label="表示">
+      <button id="view-state" popovertarget="view-menu" title="拡大と回転"></button>
+      <button id="flip" class="tool" title="左右反転(H)" aria-label="左右反転"><svg><use href="#i-flip" /></svg></button>
+      <button id="fit" class="tool" title="全体を表示(0)" aria-label="全体を表示"><svg><use href="#i-fit" /></svg></button>
+    </div>
+    <div id="view-menu" class="popup" popover aria-label="拡大と回転">
+      <div class="row">
+        <button id="zoomOut" title="Ctrl+- / ホイール">縮小</button>
+        <button id="zoomIn" title="Ctrl++ / ホイール">拡大</button>
+        <button id="rotateLeft" title=", / Shift+スペース+ドラッグ">左回転</button>
+        <button id="rotateRight" title=". / Shift+スペース+ドラッグ">右回転</button>
+      </div>
+      <button id="actualSize" class="wide" title="1">100%で表示</button>
+    </div>
+    <div id="selection-bar" class="bar" role="toolbar" aria-label="選択範囲" hidden>
+      <button id="fillSelection">塗る</button>
+      <button id="clearSelection" title="Delete">消す</button>
+      <button id="invertSelection" title="Ctrl+Shift+I">反転</button>
+      <button id="deselect" title="Ctrl+D">選択をやめる</button>
+    </div>
+
+    <div id="menu" class="popup" popover aria-label="メニュー">
+      <section>
+        <h2>ファイル <span id="paper-size" class="note"></span></h2>
+        <div class="row">
+          <button id="create">新規</button>
+          <button id="open" title="Ctrl+O">開く</button>
+          <button id="save" title="Ctrl+S">保存</button>
+          <button id="saveAs" title="Ctrl+Shift+S">別名で保存</button>
+        </div>
+        <button id="exportPng" class="wide" title="Ctrl+Shift+E">PNG に書き出す</button>
+      </section>
+      <section>
+        <h2>フィルタ</h2>
+        <div id="filters" class="row"></div>
+      </section>
+      <section>
+        <h2>筆圧(全ブラシ共通)</h2>
+        <label class="field">硬さ <output id="pressureCurve-value"></output>
+          <input id="pressureCurve" type="range" min="-100" max="100" step="5" /></label>
+        <label class="field">マウスの速度の影響 <output id="mouseSpeed-value"></output>
+          <input id="mouseSpeed" type="range" min="0" max="100" /></label>
+        <label class="check"><input id="taperTarget" type="checkbox" />入り抜きをペンにも付ける</label>
+      </section>
+      <section>
+        <details>
+          <summary>計測</summary>
+          <div id="stats"></div>
+          <p class="note">画面に映るまでの時間は含みません</p>
+        </details>
+      </section>
+    </div>
+
+    <div id="brush-popover" class="popup" popover aria-label="ブラシの一覧"><div id="brushes"></div></div>
+    <div id="layer-menu" class="popup" popover aria-label="レイヤーの操作">
+      <section>
+        <button id="maskAdd" class="wide"></button>
+        <button id="maskDelete" class="wide">マスクを外す</button>
+        <button id="layerUngroup" class="wide">グループを解除</button>
+        <button id="layerClear" class="wide">中身を消す</button>
+      </section>
+      <section>
+        <h2>調整レイヤーを追加</h2>
+        <div id="adjustments" class="row"></div>
+      </section>
+    </div>
+
+    <div id="color-popover" class="popup" popover aria-label="色を作る">
+      <div id="color-field"><span id="color-thumb"></span></div>
+      <input id="color-hue" type="range" min="0" max="360" step="1" aria-label="色相" />
+      <div id="color-compare">
+        <button id="color-before" title="前の色に戻す" aria-label="前の色に戻す"></button><span id="color-after"></span>
+        <input id="color" type="text" spellcheck="false" autocomplete="off" aria-label="色の番号" />
+      </div>
+      <button id="palette-add" class="wide"></button>
+    </div>
+
+    <aside id="adjust-panel" class="float" aria-labelledby="adjust-name" hidden>
+      <h2 id="adjust-name"></h2>
+      <div id="adjust-params"></div>
+    </aside>
+    <aside id="filter-panel" class="float" aria-labelledby="filter-name" hidden>
+      <h2 id="filter-name"></h2>
+      <div id="filter-params"></div>
+      <div class="row actions">
+        <button id="filterCancel" title="Esc">やめる</button>
+        <button id="filterApply" title="Enter">適用</button>
+      </div>
+    </aside>
+    <div id="notice" class="message" role="status" hidden></div>
+    <div id="error" class="message" role="alert" hidden></div>
+    <dialog id="new-dialog" aria-labelledby="new-title">
+      <form id="new-form" method="dialog">
+        <h2 id="new-title">新しい絵</h2>
+        <label class="field">大きさ
+          <select id="new-preset">
+            <option value="">自由に指定</option>
+            <option value="2400x1600">横長 2400 × 1600</option>
+            <option value="1600x2400">縦長 1600 × 2400</option>
+            <option value="2048x2048">正方形 2048 × 2048</option>
+            <option value="3508x2480">A4 横 300dpi 3508 × 2480</option>
+            <option value="2480x3508">A4 縦 300dpi 2480 × 3508</option>
+          </select></label>
+        <label class="field">幅(px) <input id="new-width" type="number" min="1" step="1" required /></label>
+        <label class="field">高さ(px) <input id="new-height" type="number" min="1" step="1" required /></label>
+        <div class="row actions">
+          <button id="new-cancel" type="button">やめる</button>
+          <button type="submit">作る</button>
+        </div>
+      </form>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

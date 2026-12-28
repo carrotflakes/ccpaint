@@ -1,0 +1,604 @@
+import './style.css';
+import { BrushPanel } from './brush-panel';
+import { BrushTool } from './brush-tool';
+import { PaintDocument } from './document';
+import { ColorPanel } from './color-panel';
+import type { Color } from './extension/api';
+import { compileBrush, compileFilter, paramNumbers } from './extension/programs';
+import { ExtensionRegistry } from './extension/registry';
+import { pickOpen, pickSave, write } from './file/disk';
+import { readOra, writeOra } from './file/ora';
+import { toStraight } from './file/pixels';
+import { encodePng } from './file/png';
+import { FilterPanel } from './filter-panel';
+import { listenPointer } from './input';
+import { AdjustPanel } from './adjust-panel';
+import { LayerPanel } from './layer-panel';
+import { pathTo, surfacesOf } from './layer-tree';
+import { movable, MoveTool } from './move-tool';
+import { Navigation } from './navigation';
+import { PickTool } from './pick-tool';
+import { RegionTool, type RegionHost } from './region-tool';
+import { Renderer } from './renderer';
+import { SelectTool, type SelectHost } from './select-tool';
+import { invert, selectAll } from './selection';
+import { loadSettings, paramValues, parseColor, saveSettings } from './settings';
+import { Stats } from './stats';
+import type { Picture, Tool, ToolHost, ToolName } from './tool';
+import { ToolPanel } from './tool-panel';
+import { element, Ui } from './ui';
+import { View, type Point } from './view';
+
+const ROTATE_STEP = Math.PI / 12;
+const ZOOM_STEP = Math.SQRT2;
+
+async function start(): Promise<void> {
+  const canvas = element<HTMLCanvasElement>('canvas');
+  const renderer = await Renderer.create(canvas, ({ filter: id, params: saved }) => {
+    const found = registry.filter(id);
+    if (!found?.filter.colorOnly) return undefined;
+    const params = found.filter.params ?? {};
+    return { program: found.program, params: paramNumbers(params, paramValues(params, saved)) };
+  });
+  // 自分からは破棄しないので、理由によらず異常。GPU プロセスが落ちたときも 'destroyed' で届く
+  void renderer.device.lost.then((info) => {
+    showError(`GPU との接続が切れました。再読み込みしてください。(${info.message})`);
+  });
+  renderer.device.addEventListener('uncapturederror', (e) => {
+    console.error(e.error);
+    showError(`描画エラー: ${e.error.message}`);
+  });
+
+  const settings = loadSettings();
+  const stats = new Stats(element('stats'));
+  const view = new View();
+  let picture: Picture = new PaintDocument(renderer, settings.paperWidth, settings.paperHeight);
+  /** 上書き保存の相手。まだ保存していなければ null */
+  let file: FileSystemFileHandle | null = null;
+  let fileBusy = false;
+  let frame = 0;
+
+  const requestFrame = () => {
+    frame ||= requestAnimationFrame(() => {
+      frame = 0;
+      brushTool.flush();
+      moveTool.flush();
+      filterPanel.flush();
+      renderer.present(picture.structure, view);
+      moveTool.render(toolPanel.tool === 'move');
+      brushTool.presented();
+      if (toolPanel.tool === 'brush') brushTool.prepare();
+    });
+  };
+
+  const fileName = () => file?.name ?? '名称未設定.ora';
+
+  /** 絵や履歴が変わった後に、パネルと画面を合わせる */
+  const refresh = () => {
+    ui.setState({
+      canUndo: picture.canUndo,
+      canRedo: picture.canRedo,
+      canRedraw: picture.lastSource !== null,
+      selected: picture.structure.selection !== null,
+    });
+    brushPanel.render();
+    layerPanel.render();
+    adjustPanel.render();
+    document.title = `${picture.modified ? '● ' : ''}${fileName()} - ccpaint`;
+    element('paper-size').textContent = `${picture.width} × ${picture.height}`;
+    requestFrame();
+  };
+
+  // --- 表示 ---
+
+  const viewChanged = () => {
+    ui.setView(view);
+    updateCursor();
+    requestFrame();
+  };
+
+  /** パネルに隠れていない範囲 */
+  const visibleArea = () => {
+    const { left, right } = ui.freeArea;
+    return {
+      x: Math.round(left * devicePixelRatio),
+      y: 0,
+      width: Math.max(1, Math.round((right - left) * devicePixelRatio)),
+      height: canvas.height,
+    };
+  };
+
+  const center = (): Point => {
+    const area = visibleArea();
+    return { x: area.x + area.width / 2, y: area.y + area.height / 2 };
+  };
+
+  const fit = () => {
+    view.fit(picture.width, picture.height, visibleArea());
+    viewChanged();
+  };
+
+  const transform = (zoom: number, turn: number) => () => {
+    if (working()) return;
+    view.transformAt(center(), view.zoom * zoom, view.angle + turn);
+    viewChanged();
+  };
+
+  // --- ファイル ---
+
+  const replacePicture = (next: () => Picture) => {
+    picture.destroy();
+    picture = next();
+    view.flip = false;
+    fit();
+    refresh();
+  };
+
+  const mayDiscard = () => !picture.modified || confirm('保存していない変更があります。破棄しますか?');
+
+  /** 時間のかかるファイル操作を 1 つずつ行い、失敗を知らせる */
+  const fileTask = (name: string, task: () => Promise<void>) => async () => {
+    if (working() || fileBusy || filtering()) return;
+    fileBusy = true;
+    try {
+      await task();
+    } catch (error) {
+      console.error(error);
+      notify(`${name}に失敗しました: ${error instanceof Error ? error.message : String(error)}`, true);
+    } finally {
+      fileBusy = false;
+      refresh();
+    }
+  };
+
+  const saveTo = async (handle: FileSystemFileHandle) => {
+    notify('保存しています…');
+    // 書き出している間も描けるよう、この時点の状態を写し取る
+    const { position, structure } = picture;
+    const target = picture;
+    const [merged, ...pixels] = await Promise.all([
+      renderer.readPicture(structure),
+      ...[...surfacesOf(structure.layers)].map(async (surface) => [surface, await renderer.readSurface(surface)] as const),
+    ]);
+    await write(handle, await writeOra(structure, merged, new Map(pixels)));
+    if (picture === target) {
+      picture.markSaved(position);
+      file = handle;
+    }
+    notify(`${handle.name} に保存しました`);
+  };
+
+  const save = (as: boolean) => fileTask('保存', async () => {
+    const handle = (!as && file) || await pickSave('ora', fileName());
+    if (handle) await saveTo(handle);
+  });
+
+  const open = fileTask('読み込み', async () => {
+    if (!mayDiscard()) return;
+    const handle = await pickOpen();
+    if (!handle) return;
+    const loaded = await readOra(new Uint8Array(await (await handle.getFile()).arrayBuffer()));
+    if (Math.max(loaded.width, loaded.height) > renderer.maxSize) {
+      throw new Error(`この GPU で扱えるのは ${renderer.maxSize}px までです`);
+    }
+    file = handle;
+    replacePicture(() => new PaintDocument(renderer, loaded.width, loaded.height, loaded.build));
+    if (loaded.warnings.length > 0) {
+      file = null; // 上書きして元の情報を失わないようにする
+      notify(`再現できない部分があります: ${loaded.warnings.join('、')}`, true);
+    }
+  });
+
+  const exportPng = fileTask('書き出し', async () => {
+    const handle = await pickSave('png', fileName().replace(/\.ora$/, '.png'));
+    if (!handle) return;
+    const { structure, width, height } = picture;
+    const pixels = await renderer.readPicture(structure);
+    await write(handle, await encodePng(width, height, toStraight(pixels, structure.paper)));
+    notify(`${handle.name} に書き出しました`);
+  });
+
+  const dialog = element<HTMLDialogElement>('new-dialog');
+  const widthInput = element<HTMLInputElement>('new-width');
+  const heightInput = element<HTMLInputElement>('new-height');
+  const preset = element<HTMLSelectElement>('new-preset');
+  widthInput.max = heightInput.max = String(renderer.maxSize);
+  preset.addEventListener('change', () => {
+    if (!preset.value) return;
+    const [width, height] = preset.value.split('x');
+    widthInput.value = width;
+    heightInput.value = height;
+  });
+  element('new-cancel').addEventListener('click', () => dialog.close());
+  element<HTMLFormElement>('new-form').addEventListener('submit', () => {
+    settings.paperWidth = widthInput.valueAsNumber;
+    settings.paperHeight = heightInput.valueAsNumber;
+    saveSettings(settings);
+    file = null;
+    replacePicture(() => new PaintDocument(renderer, settings.paperWidth, settings.paperHeight));
+  });
+  const create = () => {
+    if (working() || fileBusy || filtering() || !mayDiscard()) return;
+    widthInput.value = String(settings.paperWidth);
+    heightInput.value = String(settings.paperHeight);
+    preset.selectedIndex = 0;
+    dialog.showModal();
+  };
+
+  window.addEventListener('beforeunload', (e) => {
+    if (picture.modified) e.preventDefault();
+  });
+
+  // --- 操作の受け付け ---
+
+  // 描いている途中の履歴操作は、線と履歴の対応が崩れるので受け付けない
+  const whenIdle = (action: () => void) => () => {
+    if (working() || filtering()) return;
+    action();
+    refresh();
+  };
+
+  const undo = whenIdle(() => picture.undo());
+
+  const select = (change: () => Picture['structure']['selection']) => whenIdle(() => {
+    const { structure } = picture;
+    const selection = change();
+    if (selection !== structure.selection) picture.apply({ ...structure, selection });
+  });
+
+  /** 選択範囲の中を塗る。color が null なら消す */
+  const fillSelected = (color: () => Color | null) => whenIdle(() => {
+    const painted = color();
+    if (!picture.structure.selection || !mayPaint(painted === null)) return;
+    const { surface, locked } = picture.target!;
+    picture.painted(surface, renderer.fillSelected(surface, painted, locked), null);
+    if (painted) colorPanel.used(settings.color);
+  });
+
+  const ui = new Ui(
+    settings,
+    {
+      undo,
+      redo: whenIdle(() => picture.redo()),
+      redraw: whenIdle(() => brushTool.redraw()),
+      groupLayer: () => element('layerGroup').click(),
+      create,
+      open,
+      save: save(false),
+      saveAs: save(true),
+      exportPng,
+      zoomIn: transform(ZOOM_STEP, 0),
+      zoomOut: transform(1 / ZOOM_STEP, 0),
+      rotateLeft: transform(1, -ROTATE_STEP),
+      rotateRight: transform(1, ROTATE_STEP),
+      actualSize: () => {
+        if (working()) return;
+        view.transformAt(center(), 1, view.angle);
+        viewChanged();
+      },
+      fit: () => {
+        if (!working()) fit();
+      },
+      flip: () => {
+        if (working()) return;
+        view.flipAt(center());
+        viewChanged();
+      },
+      useInk: () => brushPanel.useKind('ink'),
+      useEraser: () => brushPanel.useKind('eraser'),
+      useTool: (tool) => toolPanel.use(tool),
+      togglePick: () => setPicking(!picking),
+      stepSize: (direction) => brushPanel.stepSize(direction),
+      selectAll: select(() => selectAll(picture.width, picture.height)),
+      deselect: select(() => null),
+      // 何も選んでいないときは紙全体に描けるので、反転しても選ぶ所がない
+      invertSelection: select(() => picture.structure.selection && invert(picture.structure.selection)),
+      fillSelection: fillSelected(() => parseColor(settings.color)),
+      clearSelection: fillSelected(() => null),
+    },
+    () => saveSettings(settings),
+  );
+
+  const registry = new ExtensionRegistry(
+    {
+      brush: (brush) => compileBrush(renderer.device, renderer.paperUniform, brush),
+      filter: (filter) => compileFilter(renderer.device, filter),
+    },
+    () => {
+      brushPanel.render();
+      filterPanel.render();
+      layerPanel.render();
+      adjustPanel.render();
+      renderer.invalidate(); // 調整レイヤーの効き目が変わったかもしれない
+      requestFrame();
+      showExtensionErrors(registry.errors);
+      updateCursor();
+    },
+  );
+
+  const colorPanel = new ColorPanel(settings, () => saveSettings(settings));
+
+  const toolPanel = new ToolPanel(settings, () => {
+    setPicking(false);
+    saveSettings(settings);
+    brushPanel.render();
+    updateCursor();
+    requestFrame();
+  });
+
+  const brushPanel = new BrushPanel(
+    renderer.device,
+    settings,
+    registry,
+    () => toolPanel.tool === 'brush',
+    () => toolPanel.use('brush'),
+    () => {
+      saveSettings(settings);
+      updateCursor();
+      requestFrame();
+    },
+  );
+
+  const filterPanel = new FilterPanel({
+    renderer,
+    registry,
+    document: () => picture,
+    isBusy: () => working() || fileBusy,
+    changed: refresh,
+    requestFrame,
+    notify,
+  });
+
+  /** フィルタの調整中は、絵を変える操作を断る */
+  const filtering = () => {
+    if (filterPanel.open) notify('先にフィルタを適用するか、やめてください');
+    return filterPanel.open;
+  };
+
+  const adjustPanel = new AdjustPanel({
+    registry,
+    document: () => picture,
+    isBusy: () => working() || fileBusy,
+    changed: refresh,
+  });
+
+  const layerPanel = new LayerPanel({
+    renderer,
+    registry,
+    document: () => picture,
+    isBusy: () => working() || filtering(),
+    isWorking: () => working(),
+    changed: refresh,
+    notify,
+  });
+
+  // --- 道具 ---
+
+  const host: ToolHost = {
+    renderer,
+    view,
+    document: () => picture,
+    changed: refresh,
+    requestFrame,
+    notify,
+    waiting(on) {
+      canvas.ariaBusy = String(on);
+      updateCursor();
+    },
+  };
+  const selecting: SelectHost = { ...host, selectMode: (info) => toolPanel.selectMode(info) };
+  const region: RegionHost = {
+    ...selecting,
+    values: () => toolPanel.region,
+    color: () => settings.color,
+  };
+  const brushTool = new BrushTool({
+    ...host,
+    registry,
+    settings,
+    stats,
+    choose: (eraserEnd) => (eraserEnd && registry.brush(settings.eraser)) || brushPanel.current,
+  });
+  const moveTool = new MoveTool(host);
+  const tools: Record<ToolName, Tool> = {
+    brush: brushTool,
+    fill: new RegionTool(region, 'fill'),
+    wand: new RegionTool(region, 'select'),
+    lasso: new SelectTool(selecting, 'lasso'),
+    rect: new SelectTool(selecting, 'rect'),
+    move: moveTool,
+    pick: new PickTool({ ...host, picked: (color) => colorPanel.set(color) }),
+  };
+
+  /** 描いている途中など、絵や表示を変えてはいけない間 */
+  const working = () => Object.values(tools).some((tool) => tool.busy);
+
+  /** 断る理由があれば知らせる */
+  const allow = (refused: string | null | false) => {
+    if (refused) notify(refused);
+    return !refused;
+  };
+  const hidden = () => {
+    const path = pathTo(picture.structure.layers, picture.structure.active);
+    return path.every((n) => n.visible) ? null
+      : path.at(-1)!.visible ? '非表示のグループの中には描けません' : '非表示のレイヤーには描けません';
+  };
+
+  /** 選んでいるレイヤーに描けるか */
+  const mayPaint = (erases = false) => {
+    const { active, target } = picture;
+    return allow(hidden() ?? (
+      target ? erases && target.locked && '透明部分を保護しているので消せません'
+      : active.kind === 'group' ? 'グループには描けません。中のレイヤーを選んでください'
+      : '調整レイヤーには描けません。効かせる場所は、マスクを作って描きます'
+    ));
+  };
+  const mayMove = () => {
+    const { active, structure: { editMask, selection } } = picture;
+    return allow(hidden() ?? (movable(active, editMask, selection).layers.length === 0 && '動かせるものがありません'));
+  };
+
+  const flip = (x: number, y: number) => whenIdle(() => {
+    if (mayMove()) moveTool.flip(x, y);
+  });
+  element('flipSideways').addEventListener('click', flip(-1, 1));
+  element('flipUpright').addEventListener('click', flip(1, -1));
+
+  /** 次に押した所の色を拾う */
+  let picking = false;
+  let altHeld = false;
+  const setPicking = (on: boolean) => {
+    picking = on;
+    element('pick').setAttribute('aria-pressed', String(on));
+    updateCursor();
+  };
+  // 選択の道具では、Alt は範囲を削るのに使う
+  const picksWith = (alt: boolean) => picking || (alt && ['brush', 'fill'].includes(toolPanel.tool));
+  const watchAlt = (held: boolean) => {
+    if (held === altHeld) return;
+    altHeld = held;
+    updateCursor();
+  };
+  window.addEventListener('keydown', (e) => watchAlt(e.altKey));
+  window.addEventListener('keyup', (e) => watchAlt(e.altKey));
+  window.addEventListener('blur', () => watchAlt(false));
+
+  let navigationCursor: string | null = null;
+  /** 移動の道具の、つまみに乗っているかを調べるための位置 */
+  let pointer: Point = { x: 0, y: 0 };
+  canvas.addEventListener('pointermove', (e) => {
+    if (toolPanel.tool !== 'move') return;
+    pointer = { x: e.clientX * devicePixelRatio, y: e.clientY * devicePixelRatio };
+    updateCursor();
+  });
+  let ready = false;
+  const updateCursor = () => {
+    if (!ready) {
+      canvas.style.cursor = 'wait';
+      return;
+    }
+    const { tool } = toolPanel;
+    const size = brushPanel.currentSettings?.size ?? 1;
+    canvas.style.cursor = navigationCursor ?? (tools.fill.busy || tools.wand.busy ? 'progress'
+      : picksWith(altHeld) ? PICK_CURSOR
+      : tool === 'move' ? moveTool.cursorAt(pointer)
+      : tool === 'brush' ? brushCursor((size * view.zoom) / devicePixelRatio)
+      : 'crosshair');
+  };
+
+  new Navigation(
+    { canvas, view, isBusy: working, changed: viewChanged, twoFingerTap: undo },
+    (cursor) => {
+      navigationCursor = cursor;
+      updateCursor();
+    },
+  );
+
+  /** 押している間の操作を受け持つ道具 */
+  let current: Tool | null = null;
+  /** 今の操作で塗っている色 */
+  let painting: string | null = null;
+  listenPointer(canvas, {
+    begin(sample, info) {
+      // メニューの外を押したのは、閉じるため
+      if (!ready || element('menu').matches(':popover-open') || filtering()) return;
+      const name = info.eraserEnd ? 'brush' : picksWith(info.alt) ? 'pick' : toolPanel.tool;
+      // 素早く続けて描いた線を取りこぼさないよう、ブラシどうしなら前の線の処理を待たない
+      if (Object.values(tools).some((tool) => tool.busy && !(tool === brushTool && name === 'brush'))) return;
+      const erases = name === 'brush' && (info.eraserEnd || Boolean(brushPanel.current?.brush.erase));
+      if (['brush', 'fill'].includes(name) && !mayPaint(erases)) return;
+      if (name === 'move' && !mayMove()) return;
+      current = tools[name];
+      painting = name === 'fill' || (name === 'brush' && !erases) ? settings.color : null;
+      current.begin(sample, info);
+    },
+    move: (samples, info) => current?.move(samples, info),
+    end() {
+      current?.end();
+      if (current === tools.pick) setPicking(false);
+      if (painting) colorPanel.used(painting);
+      current = null;
+      painting = null;
+    },
+    mouseSpeed: () => settings.mouseSpeed / 100,
+    toPaper: (p) => view.toPaper(p),
+    toPaperDirection: (v) => view.toPaperDirection(v),
+  });
+
+  let sized = false;
+  new ResizeObserver(([entry]) => {
+    // 画面の拡大率が端数でもにじまないよう、実ピクセル数に合わせる
+    const box = entry.devicePixelContentBoxSize[0];
+    const width = Math.max(1, box.inlineSize);
+    const height = Math.max(1, box.blockSize);
+    // ウィンドウの大きさが変わっても、中央に映っていた所を中央に保つ
+    if (sized) view.pan((width - canvas.width) / 2, (height - canvas.height) / 2);
+    canvas.width = width;
+    canvas.height = height;
+    if (sized) viewChanged();
+    else fit();
+    sized = true;
+  }).observe(canvas, { box: 'device-pixel-content-box' });
+
+  refresh();
+  // 保存していた設定のブラシが揃ってから描き始められるようにする
+  await registry.start();
+  ready = true;
+  updateCursor();
+}
+
+const PICK_CURSOR = (() => {
+  const path = (color: string, width: number) => '<path d="m3 21 1-4 8-8 3 3-8 8zM11 8l5 5M13 9l3-4c2-2 5 1 3 3l-4 3" '
+    + `fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24">${path('white', 4)}${path('#1a1a1a', 1.6)}</svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 3 21, crosshair`;
+})();
+
+/** OS が描くカーソルに輪を使う。画面更新を待たずに動くので、線の遅れを見比べる基準にもなる */
+function brushCursor(diameter: number): string {
+  if (diameter > 120) return 'crosshair';
+  const r = Math.max(1.5, diameter / 2);
+  const size = Math.ceil(r * 2 + 4);
+  const c = size / 2;
+  const ring = (radius: number, color: string) =>
+    `<circle cx="${c}" cy="${c}" r="${radius}" fill="none" stroke="${color}"/>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}">`
+    + `${ring(r + 0.5, 'white')}${ring(r, '#333')}</svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${Math.floor(c)} ${Math.floor(c)}, crosshair`;
+}
+
+/** 直すまで残る、拡張の間違いの一覧 */
+function showExtensionErrors(errors: [file: string, message: string][]): void {
+  const box = element('extension-errors');
+  box.hidden = errors.length === 0;
+  box.replaceChildren(...errors.map(([file, message]) => {
+    const item = document.createElement('div');
+    const name = document.createElement('b');
+    name.textContent = `extensions/${file}`;
+    item.append(name, `\n${message}`);
+    return item;
+  }));
+}
+
+let notifyTimer = 0;
+
+/** しばらくすると消える通知 */
+function notify(message: string, important = false): void {
+  const box = element('notice');
+  box.textContent = message;
+  box.hidden = false;
+  clearTimeout(notifyTimer);
+  notifyTimer = window.setTimeout(() => (box.hidden = true), important ? 10000 : 2500);
+}
+
+/** 続行できない異常。消えずに残る */
+function showError(message: string): void {
+  const box = element('error');
+  box.textContent = message;
+  box.hidden = false;
+}
+
+start().catch((error: unknown) => {
+  console.error(error);
+  showError(error instanceof Error ? error.message : String(error));
+});
