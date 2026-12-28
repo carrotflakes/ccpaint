@@ -5,7 +5,7 @@ import type { View } from './view';
 /** ボタンの id と同じ名前にしておく */
 const ACTIONS = [
   'useInk', 'useEraser', 'undo', 'redo', 'redraw',
-  'create', 'open', 'save', 'saveAs', 'exportPng',
+  'create', 'open', 'save', 'saveAs', 'exportPng', 'importImage',
   'zoomIn', 'zoomOut', 'actualSize', 'fit', 'rotateLeft', 'rotateRight', 'flip',
   'selectAll', 'deselect', 'invertSelection', 'fillSelection', 'clearSelection',
 ] as const;

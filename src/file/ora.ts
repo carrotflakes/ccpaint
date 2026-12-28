@@ -5,11 +5,11 @@
 import { BLEND_MODES, blendFromOp } from '../blend';
 import type { Structure } from '../document';
 import { createLayer, newId, surfacesOf, walk, type LayerNode, type LayerNodes } from '../layer-tree';
-import type { Pixels, Renderer, Surface } from '../renderer';
+import type { Renderer, Surface } from '../renderer';
 import type { ParamValues } from '../settings';
-import { toStraight, trim } from './pixels';
+import type { LayerImage, PictureImages } from './encoder';
 import { encodePng, type Bytes } from './png';
-import { readZip, writeZip } from './zip';
+import { pack, readZip, writeZip } from './zip';
 
 /** 用紙を表すレイヤーの印。他のソフトでは無視され、ただの白いレイヤーに見える */
 const PAPER_ATTRIBUTE = 'ccpaint-paper';
@@ -26,21 +26,18 @@ const PARAMS = 'ccpaint-params';
 
 const EMPTY = 'data/empty.png';
 
-/** pixels には、structure が使うすべての画素を入れておく */
+/**
+ * images には、structure が使うすべての画素を入れておく。
+ * picture は、ほかのソフトが使う全体の絵。このソフトで読むだけなら省ける。
+ */
 export async function writeOra(
   structure: Structure,
-  picture: Pixels,
-  pixels: ReadonlyMap<Surface, Pixels>,
-): Promise<Bytes> {
-  const { width, height } = picture;
-  const saved = new Map(await Promise.all([...surfacesOf(structure.layers)].map(async (surface, i) => {
-    const trimmed = trim(pixels.get(surface)!);
-    const { width: w, height: h } = trimmed.pixels;
-    const data = await encodePng(w, h, toStraight(trimmed.pixels, false));
-    return [surface, { name: `data/layer${i}.png`, data, x: trimmed.x, y: trimmed.y }] as const;
-  })));
-  const white = new Uint8Array(width * height * 4).fill(255);
-  const merged = toStraight(picture, structure.paper);
+  { width, height }: { width: number; height: number },
+  images: ReadonlyMap<Surface, LayerImage>,
+  picture?: PictureImages,
+): Promise<Blob> {
+  const saved = new Map([...surfacesOf(structure.layers)].map((surface, i) =>
+    [surface, { name: `data/layer${i}.png`, ...images.get(surface)! }] as const));
 
   // XML は上のレイヤーが先
   const lines = (nodes: LayerNodes): string[] => nodes.toReversed().flatMap((node) => {
@@ -82,15 +79,17 @@ export async function writeOra(
 `;
   const adjusted = [...walk(structure.layers)].some((n) => n.kind === 'adjust');
 
-  const text = (s: string) => new TextEncoder().encode(s);
+  const text = (s: string) => pack(new TextEncoder().encode(s));
   return writeZip([
-    { name: 'mimetype', data: text('image/openraster') }, // 先頭に置く決まり
-    { name: 'stack.xml', data: text(xml) },
+    { name: 'mimetype', ...text('image/openraster') }, // 先頭に置く決まり
+    { name: 'stack.xml', ...text(xml) },
     ...saved.values(),
-    ...(adjusted ? [{ name: EMPTY, data: await encodePng(1, 1, new Uint8Array(4)) }] : []),
-    { name: 'data/paper.png', data: await encodePng(width, height, white) },
-    { name: 'mergedimage.png', data: await encodePng(width, height, merged) },
-    { name: 'Thumbnails/thumbnail.png', data: await thumbnail(width, height, merged) },
+    ...(adjusted ? [{ name: EMPTY, ...pack(await encodePng(1, 1, new Uint8Array(4))) }] : []),
+    ...(picture ? [
+      { name: 'data/paper.png', ...picture.white },
+      { name: 'mergedimage.png', ...picture.merged },
+      { name: 'Thumbnails/thumbnail.png', ...picture.thumbnail },
+    ] : []),
   ]);
 }
 
@@ -200,20 +199,6 @@ export async function readOra(file: Bytes): Promise<LoadedOra> {
 function parseParams(json: string | null): ParamValues {
   const values: unknown = JSON.parse(json ?? '{}');
   return Object.fromEntries(Object.entries(values ?? {}).filter(([, v]) => ['number', 'boolean', 'string'].includes(typeof v)));
-}
-
-async function thumbnail(width: number, height: number, rgba: Uint8Array<ArrayBuffer>): Promise<Bytes> {
-  const scale = Math.min(1, 256 / Math.max(width, height));
-  const image = new ImageData(new Uint8ClampedArray(rgba.buffer), width, height);
-  const bitmap = await createImageBitmap(image, {
-    resizeWidth: Math.max(1, Math.round(width * scale)),
-    resizeHeight: Math.max(1, Math.round(height * scale)),
-    resizeQuality: 'high',
-  });
-  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-  canvas.getContext('2d')!.drawImage(bitmap, 0, 0);
-  bitmap.close();
-  return new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer());
 }
 
 function maskAttributes({ name, x, y }: { name: string; x: number; y: number }): Record<string, string | number> {

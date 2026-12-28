@@ -163,7 +163,9 @@
           <button id="save" title="Ctrl+S">保存</button>
           <button id="saveAs" title="Ctrl+Shift+S">別名で保存</button>
         </div>
+        <button id="importImage" class="wide" title="貼り付け(Ctrl+V)や、ファイルのドラッグでも読み込めます">画像をレイヤーに読み込む</button>
         <button id="exportPng" class="wide" title="Ctrl+Shift+E">PNG に書き出す</button>
+        <p id="autosave-state" class="note"></p>
       </section>
       <section>
         <h2>フィルタ</h2>
@@ -243,6 +245,11 @@
           <button type="submit">作る</button>
         </div>
       </form>
+    </dialog>
+    <dialog id="recovery-dialog" aria-labelledby="recovery-title">
+      <h2 id="recovery-title">保存していない絵が残っています</h2>
+      <ul id="recovery-list"></ul>
+      <button id="recovery-later" class="wide" type="button">あとで決める</button>
     </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>

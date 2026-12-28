@@ -16,6 +16,8 @@ import { TileStore, type Snapshot } from './tiles';
 import type { View } from './view';
 
 const MASK_FORMAT: GPUTextureFormat = 'r8unorm';
+/** 少しずつ読み出すとき、続けて使ってよい時間(ミリ秒) */
+const SLICE = 2;
 
 export interface StrokeStyle {
   program: BrushProgram;
@@ -559,13 +561,24 @@ export class Renderer {
     return this.readTexture(encoder, this.paper.picture, { x, y, width: 1, height: 1 });
   }
 
-  /** レイヤーの画素を、呼んだ時点の状態で読み出す */
-  async readSurface(surface: Surface): Promise<Pixels> {
-    return this.readTexture(this.device.createCommandEncoder(), surface.texture);
+  /** レイヤーの画素を、呼んだ時点の状態で読み出す。gentle なら、描く手を止めないよう少しずつ写す */
+  async readSurface(surface: Surface, gentle = false): Promise<Pixels> {
+    return this.readTexture(this.device.createCommandEncoder(), surface.texture, undefined, gentle);
   }
 
   /** レイヤーを scale 分の 1 に縮めて、呼んだ時点の状態で読み出す */
   async readShrunk(surface: Surface, scale: number): Promise<Pixels> {
+    return this.shrink(this.device.createCommandEncoder(), surface.view, scale);
+  }
+
+  /** 全レイヤーの合成結果を scale 分の 1 に縮めて、呼んだ時点の状態で読み出す */
+  async readShrunkPicture(picture: PictureInput, scale: number): Promise<Pixels> {
+    const encoder = this.device.createCommandEncoder();
+    this.compose(encoder, picture);
+    return this.shrink(encoder, this.paper.pictureView, scale);
+  }
+
+  private async shrink(encoder: GPUCommandEncoder, source: GPUTextureView, scale: number): Promise<Pixels> {
     const { device } = this;
     const texture = device.createTexture({
       size: [Math.ceil(this.paper.width / scale), Math.ceil(this.paper.height / scale)],
@@ -573,8 +586,7 @@ export class Renderer {
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
     });
     device.queue.writeBuffer(this.jobBuffer, 0, new Float32Array([scale, 0, 0, 0]));
-    const encoder = device.createCommandEncoder();
-    this.drawOnce(encoder, this.shrinkPipeline, texture.createView(), [{ buffer: this.jobBuffer }, surface.view]);
+    this.drawOnce(encoder, this.shrinkPipeline, texture.createView(), [{ buffer: this.jobBuffer }, source]);
     const pixels = await this.readTexture(encoder, texture);
     texture.destroy();
     return pixels;
@@ -585,6 +597,7 @@ export class Renderer {
     encoder: GPUCommandEncoder,
     texture: GPUTexture,
     { x, y, width, height } = { x: 0, y: 0, width: texture.width, height: texture.height },
+    gentle = false,
   ): Promise<Pixels> {
     const stride = Math.ceil((width * 4) / 256) * 256;
     const buffer = this.device.createBuffer({
@@ -597,7 +610,12 @@ export class Renderer {
     await buffer.mapAsync(GPUMapMode.READ);
     const mapped = new Uint8Array(buffer.getMappedRange());
     const data = new Uint8Array(width * height * 4);
+    let began = performance.now();
     for (let row = 0; row < height; row++) {
+      if (gentle && performance.now() - began > SLICE) {
+        await new Promise((resolve) => setTimeout(resolve));
+        began = performance.now();
+      }
       data.set(mapped.subarray(row * stride, row * stride + width * 4), row * width * 4);
     }
     buffer.destroy();

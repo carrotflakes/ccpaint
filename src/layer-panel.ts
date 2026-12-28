@@ -7,7 +7,7 @@ import {
   chainsOf, changeSiblings, copyNode, createLayer, newId, pathTo, placeOf, replaceNode, walk,
   type Chain, type Group, type LayerNode, type LayerNodes, type NodeId,
 } from './layer-tree';
-import type { Renderer } from './renderer';
+import type { Renderer, Surface } from './renderer';
 import { paramValues } from './settings';
 import { element, icon } from './ui';
 
@@ -302,19 +302,24 @@ export class LayerPanel {
   }
 
   /** 選んでいるレイヤーのすぐ上に入れて選ぶ。開いているグループを選んでいれば、その中の一番上に入れる */
-  private insert(node: LayerNode, editMask = false): void {
+  /** 選んでいるレイヤーの上に、読み込んだ画像を足す。全体を動かせるよう、選択範囲は外す */
+  addImage(surface: Surface, name: string): void {
+    this.insert(createLayer(surface, name), { selection: null });
+  }
+
+  private insert(node: LayerNode, more: Partial<Structure> = {}): void {
     const { active } = this.document;
     if (active.kind === 'group' && !this.folded.has(active.id)) {
-      this.place(node, active.id, active.children.length, editMask);
+      this.place(node, active.id, active.children.length, more);
     } else {
       const { parent, index } = placeOf(this.nodes, active.id);
-      this.place(node, parent?.id ?? null, index + 1, editMask);
+      this.place(node, parent?.id ?? null, index + 1, more);
     }
   }
 
-  private place(node: LayerNode, parent: NodeId | null, index: number, editMask = false): void {
+  private place(node: LayerNode, parent: NodeId | null, index: number, more: Partial<Structure> = {}): void {
     const layers = changeSiblings(this.nodes, parent, (all) => joinAt(all, index, node));
-    this.document.apply({ ...this.structure, layers, active: node.id, editMask });
+    this.document.apply({ ...this.structure, layers, active: node.id, editMask: false, ...more });
   }
 
   private addAdjustment(filter: string): void {

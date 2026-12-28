@@ -11,7 +11,10 @@ npm run dev
 
 Windows の Chrome か Edge で http://localhost:5173 を開く。
 
-絵は OpenRaster(.ora)で保存する。レイヤーとグループを保ったまま Krita や GIMP でも開ける。自動保存はない。
+絵は OpenRaster(.ora)で保存する。レイヤーとグループを保ったまま Krita や GIMP でも開ける。
+
+保存していない変更は、手が止まるたびに(描き続けていても 20 秒ごとに)ブラウザの中へ自動保存する。落ちたり保存せずに閉じたりしても、次に開いたときに復元できる。自分のファイルは、Ctrl+S を押すまで書き換わらない。自動保存は開いたブラウザごとに別で、ファイルに保存すると消える。
+
 クリッピング、マスク、調整レイヤー、透明部分の保護は OpenRaster に決まりがなく、このソフトで開いたときだけ元どおりになる。ほかのソフトに見たままを渡すときは PNG に書き出す。
 
 ## 操作
@@ -60,6 +63,8 @@ Windows の Chrome か Edge で http://localhost:5173 を開く。
 | Ctrl+S / Ctrl+Shift+S | 保存 / 別名で保存 |
 | Ctrl+O | 開く |
 | Ctrl+Shift+E | PNG に書き出す |
+| Ctrl+V、または画像のファイルをドラッグ | 画像をレイヤーに読み込む。紙より大きければ縮める |
+| .ora のファイルをドラッグ | 開く |
 
 画面は、左が道具と太さ、右が色・ブラシ・レイヤー。ブラシは、今のブラシを押すと一覧が開く。ファイル、フィルタ、筆圧の調整は左上のメニューにある。
 大きな色の欄を押すと色を作れる。塗った色は「最近使った色」に残り、パレットには「+」で足し、「−」で外す。
@@ -101,7 +106,8 @@ npm run build     # 型チェックとビルド
 - `src/selection.ts` — 選択範囲の計算
 - `src/view.ts`、`src/navigation.ts` — 表示の移動・拡大・回転・反転
 - `src/input.ts` — ペンとマウスの入力
-- `src/file/` — OpenRaster と PNG。ファイル選択は `disk.ts` にまとめてあり、アプリ化で差し替える
+- `src/autosave.ts`、`src/recovery-dialog.ts` — 自動保存と復元
+- `src/file/` — OpenRaster と PNG、自動保存の置き場所。PNG への変換は別のスレッドで行う。ファイル選択は `disk.ts` にまとめてあり、アプリ化で差し替える
 - `src/ui.ts`、`src/*-panel.ts` — パネルとショートカット。画面の部品は無彩色にして、色が付くのは絵と色見本だけにする
 - `src/brush-sample.ts`、`src/layer-thumbnails.ts` — ブラシの見本とレイヤーの縮小表示
 - `src/main.ts` — 全体の接続

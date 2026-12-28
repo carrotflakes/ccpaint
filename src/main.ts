@@ -1,4 +1,6 @@
 import './style.css';
+import { AdjustPanel } from './adjust-panel';
+import { Autosave } from './autosave';
 import { BrushPanel } from './brush-panel';
 import { BrushTool } from './brush-tool';
 import { PaintDocument } from './document';
@@ -6,18 +8,19 @@ import { ColorPanel } from './color-panel';
 import type { Color } from './extension/api';
 import { compileBrush, compileFilter, paramNumbers } from './extension/programs';
 import { ExtensionRegistry } from './extension/registry';
-import { pickOpen, pickSave, write } from './file/disk';
+import { leftBackups, type Backup } from './file/backups';
+import { pickImages, pickOpen, pickSave, write } from './file/disk';
+import { Encoder } from './file/encoder';
+import { readImage } from './file/image';
 import { readOra, writeOra } from './file/ora';
-import { toStraight } from './file/pixels';
-import { encodePng } from './file/png';
 import { FilterPanel } from './filter-panel';
 import { listenPointer } from './input';
-import { AdjustPanel } from './adjust-panel';
 import { LayerPanel } from './layer-panel';
 import { pathTo, surfacesOf } from './layer-tree';
 import { movable, MoveTool } from './move-tool';
 import { Navigation } from './navigation';
 import { PickTool } from './pick-tool';
+import { showRecovery } from './recovery-dialog';
 import { RegionTool, type RegionHost } from './region-tool';
 import { Renderer } from './renderer';
 import { SelectTool, type SelectHost } from './select-tool';
@@ -42,7 +45,8 @@ async function start(): Promise<void> {
   });
   // 自分からは破棄しないので、理由によらず異常。GPU プロセスが落ちたときも 'destroyed' で届く
   void renderer.device.lost.then((info) => {
-    showError(`GPU との接続が切れました。再読み込みしてください。(${info.message})`);
+    autosave.stop();
+    showError(`GPU との接続が切れました。再読み込みすると、自動保存した所から続けられます。(${info.message})`);
   });
   renderer.device.addEventListener('uncapturederror', (e) => {
     console.error(e.error);
@@ -57,6 +61,19 @@ async function start(): Promise<void> {
   let file: FileSystemFileHandle | null = null;
   let fileBusy = false;
   let frame = 0;
+
+  const encoder = new Encoder();
+  const autosave = new Autosave({
+    renderer,
+    encoder,
+    document: () => picture,
+    file: () => ({ name: fileName(), handle: file }),
+    isBusy: (late) => filterPanel.open || moveTool.busy || (!late && (working() || fileBusy)),
+    saved: (at) => {
+      element('autosave-state').textContent = `${at.toLocaleTimeString('ja', { timeStyle: 'short' })} に自動保存しました`;
+    },
+    failed: (error) => notify(`自動保存できません。こまめに保存してください: ${messageOf(error)}`, true),
+  });
 
   const requestFrame = () => {
     frame ||= requestAnimationFrame(() => {
@@ -86,6 +103,8 @@ async function start(): Promise<void> {
     adjustPanel.render();
     document.title = `${picture.modified ? '● ' : ''}${fileName()} - ccpaint`;
     element('paper-size').textContent = `${picture.width} × ${picture.height}`;
+    if (!picture.modified) element('autosave-state').textContent = '';
+    autosave.changed();
     requestFrame();
   };
 
@@ -144,7 +163,7 @@ async function start(): Promise<void> {
       await task();
     } catch (error) {
       console.error(error);
-      notify(`${name}に失敗しました: ${error instanceof Error ? error.message : String(error)}`, true);
+      notify(`${name}に失敗しました: ${messageOf(error)}`, true);
     } finally {
       fileBusy = false;
       refresh();
@@ -156,11 +175,12 @@ async function start(): Promise<void> {
     // 書き出している間も描けるよう、この時点の状態を写し取る
     const { position, structure } = picture;
     const target = picture;
-    const [merged, ...pixels] = await Promise.all([
-      renderer.readPicture(structure),
-      ...[...surfacesOf(structure.layers)].map(async (surface) => [surface, await renderer.readSurface(surface)] as const),
+    const [whole, ...images] = await Promise.all([
+      renderer.readPicture(structure).then((pixels) => encoder.run('picture', pixels, structure.paper)),
+      ...[...surfacesOf(structure.layers)].map(async (surface) =>
+        [surface, await encoder.run('layer', await renderer.readSurface(surface))] as const),
     ]);
-    await write(handle, await writeOra(structure, merged, new Map(pixels)));
+    await write(handle, await writeOra(structure, target, new Map(images), whole));
     if (picture === target) {
       picture.markSaved(position);
       file = handle;
@@ -173,29 +193,100 @@ async function start(): Promise<void> {
     if (handle) await saveTo(handle);
   });
 
-  const open = fileTask('読み込み', async () => {
-    if (!mayDiscard()) return;
-    const handle = await pickOpen();
-    if (!handle) return;
-    const loaded = await readOra(new Uint8Array(await (await handle.getFile()).arrayBuffer()));
+  /** 読み込んでいる間に描き始めた線があれば、描き終わるのを待つ */
+  const untilIdle = async () => {
+    while (working()) await new Promise(requestAnimationFrame);
+  };
+
+  /** handle は上書き保存の相手 */
+  const load = async (data: Blob, handle: FileSystemFileHandle | null, backup?: Backup) => {
+    const loaded = await readOra(new Uint8Array(await data.arrayBuffer()));
     if (Math.max(loaded.width, loaded.height) > renderer.maxSize) {
       throw new Error(`この GPU で扱えるのは ${renderer.maxSize}px までです`);
     }
+    await untilIdle();
     file = handle;
-    replacePicture(() => new PaintDocument(renderer, loaded.width, loaded.height, loaded.build));
+    replacePicture(() => {
+      const next: Picture = new PaintDocument(renderer, loaded.width, loaded.height, loaded.build);
+      if (backup) {
+        next.markSaved({}); // どこまで戻しても、ファイルに保存した状態にはならない
+        autosave.adopt(backup.id, next);
+      }
+      return next;
+    });
     if (loaded.warnings.length > 0) {
       file = null; // 上書きして元の情報を失わないようにする
       notify(`再現できない部分があります: ${loaded.warnings.join('、')}`, true);
     }
+  };
+
+  const open = fileTask('読み込み', async () => {
+    if (!mayDiscard()) return;
+    const handle = await pickOpen();
+    if (handle) await load(await handle.getFile(), handle);
   });
+
+  const restore = (backup: Backup) => fileTask('復元', async () => {
+    await load(backup.ora, backup.handle, backup);
+    notify('復元しました。続けて使うには、ファイルに保存してください');
+  })();
 
   const exportPng = fileTask('書き出し', async () => {
     const handle = await pickSave('png', fileName().replace(/\.ora$/, '.png'));
     if (!handle) return;
-    const { structure, width, height } = picture;
-    const pixels = await renderer.readPicture(structure);
-    await write(handle, await encodePng(width, height, toStraight(pixels, structure.paper)));
+    const { structure } = picture;
+    const { data } = await encoder.run('flat', await renderer.readPicture(structure), structure.paper);
+    await write(handle, data);
     notify(`${handle.name} に書き出しました`);
+  });
+
+  /** 画像を 1 枚ずつ、紙の中央に置いたレイヤーにする */
+  const addImages = async (files: readonly File[], name?: string) => {
+    let shrunk = false;
+    for (const image of files) {
+      const { bitmap, shrunk: small } = await readImage(image, picture.width, picture.height);
+      await untilIdle();
+      const surface = renderer.createSurface();
+      const middle = (paper: number, size: number) => Math.round((paper - size) / 2);
+      renderer.writeImage(surface, bitmap, middle(picture.width, bitmap.width), middle(picture.height, bitmap.height));
+      bitmap.close();
+      layerPanel.addImage(surface, name ?? image.name.replace(/\.[^.]+$/, ''));
+      shrunk ||= small;
+    }
+    if (files.length === 0) return;
+    toolPanel.use('move'); // 続けて、大きさと位置を決められるようにする
+    notify(shrunk ? '紙に収まるように縮めて読み込みました' : 'レイヤーに読み込みました');
+  };
+  const importImages = (pick: () => Promise<readonly File[]> | readonly File[], name?: string) =>
+    fileTask('画像の読み込み', async () => addImages(await pick(), name))();
+
+  /** 絵の画面を開いていて、受け取ったファイルを読み込めるか */
+  const accepting = () => ready && !document.querySelector('dialog[open]');
+
+  window.addEventListener('paste', (e) => {
+    const files = [...(e.clipboardData?.files ?? [])];
+    if (!accepting() || (files.length === 0 && e.target instanceof HTMLInputElement)) return;
+    e.preventDefault();
+    if (files.length === 0) notify('クリップボードに画像がありません');
+    else void importImages(() => files, files[0].name === 'image.png' ? '貼り付けた画像' : undefined);
+  });
+
+  // 受け取らないときも止める。ブラウザに任せると、描いている絵の代わりにそのファイルが開いてしまう
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const files = [...(e.dataTransfer?.files ?? [])];
+    if (!accepting() || files.length === 0) return;
+    const index = files.findIndex(({ name }) => /\.ora$/i.test(name));
+    if (index < 0) {
+      void importImages(() => files);
+      return;
+    }
+    const items = [...e.dataTransfer!.items].filter(({ kind }) => kind === 'file');
+    const handle = items[index].getAsFileSystemHandle(); // この場で頼まないと受け取れない
+    void fileTask('読み込み', async () => {
+      if (mayDiscard()) await load(files[index], await handle as FileSystemFileHandle | null);
+    })();
   });
 
   const dialog = element<HTMLDialogElement>('new-dialog');
@@ -267,6 +358,7 @@ async function start(): Promise<void> {
       save: save(false),
       saveAs: save(true),
       exportPng,
+      importImage: () => void importImages(pickImages),
       zoomIn: transform(ZOOM_STEP, 0),
       zoomOut: transform(1 / ZOOM_STEP, 0),
       rotateLeft: transform(1, -ROTATE_STEP),
@@ -542,9 +634,20 @@ async function start(): Promise<void> {
 
   refresh();
   // 保存していた設定のブラシが揃ってから描き始められるようにする
-  await registry.start();
+  const [backups] = await Promise.all([
+    leftBackups().catch((error: unknown) => {
+      console.error(error);
+      return [];
+    }),
+    registry.start(),
+  ]);
   ready = true;
   updateCursor();
+  if (backups.length > 0) showRecovery(backups, restore);
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 const PICK_CURSOR = (() => {

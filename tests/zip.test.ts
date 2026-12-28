@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { crc32 } from '../src/file/crc32';
 import { encodePng, pipe } from '../src/file/png';
-import { readZip, writeZip } from '../src/file/zip';
+import { pack, readZip, writeZip } from '../src/file/zip';
 
 const bytes = (s: string) => new TextEncoder().encode(s);
+const write = async (entries: Record<string, Uint8Array<ArrayBuffer>>) => new Uint8Array(await writeZip(
+  Object.entries(entries).map(([name, data]) => ({ name, ...pack(data) })),
+).arrayBuffer());
 
 describe('ファイル形式', () => {
   it('CRC32 が規格の検査値と一致する', () => {
@@ -12,11 +15,11 @@ describe('ファイル形式', () => {
   });
 
   it('ZIP に書いたものを読み戻せる', async () => {
-    const read = readZip(writeZip([
-      { name: 'mimetype', data: bytes('image/openraster') },
-      { name: 'data/線画.png', data: new Uint8Array([1, 2, 3]) },
-      { name: 'empty', data: new Uint8Array() },
-    ]));
+    const read = readZip(await write({
+      mimetype: bytes('image/openraster'),
+      'data/線画.png': new Uint8Array([1, 2, 3]),
+      empty: new Uint8Array(),
+    }));
     expect(new TextDecoder().decode((await read('mimetype'))!)).toBe('image/openraster');
     expect([...(await read('data/線画.png'))!]).toEqual([1, 2, 3]);
     expect(await read('empty')).toHaveLength(0);
@@ -26,7 +29,7 @@ describe('ファイル形式', () => {
   it('他のソフトが圧縮した ZIP も読める', async () => {
     const text = 'レイヤー'.repeat(100);
     const packed = await pipe(bytes(text), new CompressionStream('deflate-raw'));
-    const file = writeZip([{ name: 'stack.xml', data: packed }]);
+    const file = await write({ 'stack.xml': packed });
     // 圧縮方式を deflate に書き換える(目次側の値を読む)
     const at = file.length - 22 - (46 + 'stack.xml'.length);
     new DataView(file.buffer).setUint16(at + 10, 8, true);

@@ -6,26 +6,35 @@ const CENTRAL = 0x02014b50;
 const END = 0x06054b50;
 const UTF8 = 0x0800;
 
-export interface ZipEntry {
+/** 検査値を計算し終えた中身。Blob にしておくと、まとめるときに写さずに済む */
+export interface Packed {
+  data: Blob;
+  crc: number;
+}
+
+export interface ZipEntry extends Packed {
   name: string;
-  data: Bytes;
+}
+
+export function pack(data: Bytes): Packed {
+  return { data: new Blob([data]), crc: crc32(data) };
 }
 
 /** 中身の PNG は圧縮済みなので、無圧縮でまとめる */
-export function writeZip(entries: readonly ZipEntry[]): Bytes {
-  const parts: Uint8Array[] = [];
+export function writeZip(entries: readonly ZipEntry[]): Blob {
+  const parts: BlobPart[] = [];
   const directory: Uint8Array[] = [];
   let offset = 0;
-  for (const { name, data } of entries) {
-    const encoded = new TextEncoder().encode(name);
+  for (const { name, data, crc } of entries) {
+    const encoded: Bytes = new TextEncoder().encode(name);
     // ローカルヘッダーと目次に共通する、必要バージョンから追加領域の長さまでの 26 バイト
     const common = new DataView(new ArrayBuffer(26));
     common.setUint16(0, 20, true);
     common.setUint16(2, UTF8, true);
     common.setUint16(8, 0x21, true); // 日付は 1980-01-01 に固定
-    common.setUint32(10, crc32(data), true);
-    common.setUint32(14, data.length, true);
-    common.setUint32(18, data.length, true);
+    common.setUint32(10, crc, true);
+    common.setUint32(14, data.size, true);
+    common.setUint32(18, data.size, true);
     common.setUint16(22, encoded.length, true);
     const shared = new Uint8Array(common.buffer);
 
@@ -33,7 +42,7 @@ export function writeZip(entries: readonly ZipEntry[]): Bytes {
     const tail = new DataView(new ArrayBuffer(14));
     tail.setUint32(10, offset, true);
     directory.push(uint32(CENTRAL), new Uint8Array([20, 0]), shared, new Uint8Array(tail.buffer), encoded);
-    offset += 30 + encoded.length + data.length;
+    offset += 30 + encoded.length + data.size;
   }
   const index = concat(directory);
   const end = new DataView(new ArrayBuffer(22));
@@ -42,7 +51,7 @@ export function writeZip(entries: readonly ZipEntry[]): Bytes {
   end.setUint16(10, entries.length, true);
   end.setUint32(12, index.length, true);
   end.setUint32(16, offset, true);
-  return concat([...parts, index, new Uint8Array(end.buffer)]);
+  return new Blob([...parts, index, end.buffer]);
 }
 
 /** 名前から中身を取り出す関数を返す。無ければ null */
@@ -77,7 +86,7 @@ export function readZip(file: Bytes): (name: string) => Promise<Bytes | null> {
   };
 }
 
-function uint32(value: number): Uint8Array {
+function uint32(value: number): Bytes {
   const bytes = new Uint8Array(4);
   new DataView(bytes.buffer).setUint32(0, value, true);
   return bytes;

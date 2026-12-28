@@ -25,8 +25,8 @@ const LEFT = 64; // 両側のパネルの幅。その間が紙(800×700)とぴ�
 const RIGHT = 264;
 const WIDTH = 800;
 
-async function open(settings = {}, address = url) {
-  const context = await browser.newContext({ viewport: { width: WIDTH + LEFT + RIGHT, height: 700 } });
+async function open(settings = {}, address = url, shared = null) {
+  const context = shared ?? await browser.newContext({ viewport: { width: WIDTH + LEFT + RIGHT, height: 700 } });
   const page = await context.newPage();
   const problems = [];
   page.on('pageerror', (e) => problems.push(e.message));
@@ -56,6 +56,7 @@ async function open(settings = {}, address = url) {
   });
 
   return {
+    context,
     page,
     cdp,
     problems,
@@ -223,6 +224,10 @@ const readFile = async (page, name) => Buffer.from(await page.evaluate(async (n)
   for (let i = 0; i < bytes.length; i += 32768) out += String.fromCharCode(...bytes.subarray(i, i + 32768));
   return btoa(out);
 }, name), 'base64');
+const autosaved = async (app) => {
+  await app.page.evaluate(() => { document.getElementById('autosave-state').textContent = ''; });
+  await app.page.waitForFunction(() => document.getElementById('autosave-state').textContent.includes('自動保存しました'));
+};
 const same = (a, b, message, tolerance = 0) => {
   const worst = a.gray.reduce((max, v, i) => Math.max(max, Math.abs(v - b.gray[i])), 0);
   assert.ok(worst <= tolerance, `${message}: 最大の差 ${worst}`);
@@ -1059,6 +1064,142 @@ const tests = {
     await app.press('Control+s');
     await saved();
     assert.ok(first.equals(await readFile(app.page, '名称未設定.ora')), '保存し直すと同じファイルになる');
+    await app.done();
+  },
+
+  async 落ちても自動保存から復元できる() {
+    const first = await open({ ...BLACK, color: '#c83214', penSize: 30 });
+    await fakeDisk(first.page);
+    await first.stroke(line(150, (t) => t));
+    await first.click('layerAdd');
+    await first.stroke(line(170, 1));
+    await first.press('Control+s');
+    await first.page.waitForFunction(() => document.getElementById('notice').textContent.includes('に保存しました'));
+    await first.slide('layerOpacity', 40);
+    await first.layerMenu('#maskAdd');
+    await first.press('e');
+    await first.stroke(line(170, 1, 400, 700));
+    await autosaved(first);
+    const before = await first.pixels('before-crash');
+
+    // 開いている絵を、別の画面に出してはいけない
+    const second = await open({}, url, first.context);
+    assert.equal(await second.page.isVisible('#recovery-dialog'), false, '使っている絵は尋ねない');
+    void second.page.close();
+
+    await first.page.close(); // 保存するか尋ねる間もなく閉じる
+    const third = await open({}, url, first.context);
+    await third.page.waitForSelector('#recovery-dialog li');
+    if (shots) await third.page.screenshot({ path: `${shots}/recovery.png` });
+    assert.match(await third.page.textContent('#recovery-list li'), /名称未設定\.ora.*まで/);
+    await third.page.click('#recovery-list button:has-text("復元する")');
+    await third.page.waitForFunction(() => document.querySelectorAll('#layers li').length === 2);
+    await third.press('1');
+    same(await third.pixels('recovered'), before, '復元した絵');
+    assert.match(await third.page.title(), /^● 名称未設定\.ora/, '保存していないことが分かる');
+
+    // 続きも控えに残り、元のファイルに上書き保存したら消える
+    await third.press('b');
+    await third.click('layerAdd');
+    await third.stroke(line(400, 1));
+    await autosaved(third);
+    const after = await third.pixels();
+    await third.page.reload();
+    await third.page.waitForSelector('#recovery-dialog li');
+    await third.page.keyboard.press('Enter'); // 初めに選ばれているのは、復元のほう
+    await third.page.waitForFunction(() => document.querySelectorAll('#layers li').length === 3);
+    await third.press('1');
+    same(await third.pixels(), after, '2 度目に復元した絵');
+    const old = await readFile(third.page, '名称未設定.ora');
+    await third.press('Control+s');
+    await third.page.waitForFunction(() => document.getElementById('notice').textContent.includes('に保存しました'));
+    assert.ok(!old.equals(await readFile(third.page, '名称未設定.ora')), '元のファイルに保存される');
+    await third.page.waitForFunction(() => new Promise((resolve) => {
+      indexedDB.open('ccpaint').onsuccess = ({ target }) => {
+        target.result.transaction('backups').objectStore('backups').count().onsuccess = (e) => resolve(e.target.result === 0);
+      };
+    }));
+    await third.done();
+  },
+
+  async 残っていた絵を捨てる() {
+    const app = await open(BLACK);
+    await app.stroke(line(150, 1));
+    await autosaved(app);
+    await app.page.reload();
+    await app.page.click('#recovery-later');
+    await app.page.reload();
+    await app.page.waitForSelector('#recovery-dialog li');
+    app.page.once('dialog', (d) => d.accept());
+    await app.page.click('#recovery-list button:has-text("捨てる")');
+    await app.page.waitForSelector('#recovery-dialog', { state: 'hidden' });
+    await app.page.reload();
+    await app.page.waitForFunction(() => !['', 'wait'].includes(document.getElementById('canvas').style.cursor));
+    assert.equal(await app.page.isVisible('#recovery-dialog'), false);
+    await app.done();
+  },
+
+  async 画像をレイヤーに読み込む() {
+    const app = await open(BLACK);
+    await fakeDisk(app.page);
+    await app.page.evaluate(async () => {
+      window.picture = async (name, width, height, color) => {
+        const canvas = new OffscreenCanvas(width, height);
+        const c = canvas.getContext('2d');
+        c.fillStyle = color;
+        c.fillRect(0, 0, width, height);
+        return new File([await canvas.convertToBlob()], name, { type: 'image/png' });
+      };
+      const handle = await (await navigator.storage.getDirectory()).getFileHandle('下描き.png', { create: true });
+      const stream = await handle.createWritable();
+      await stream.write(await window.picture('下描き.png', 200, 100, '#3264c8'));
+      await stream.close();
+      window.openName = '下描き.png';
+    });
+    const count = (n) => app.page.waitForFunction((k) => document.querySelectorAll('#layers li').length === k, n).then(app.settle);
+
+    await app.press('Control+a'); // 選んでいても、全体が見えて全体を動かせる
+    await app.menu('#importImage');
+    await count(2);
+    assert.deepEqual(await app.layerNames(), ['下描き', 'レイヤー 1']);
+    assert.deepEqual(await app.colors([[400, 350], [301, 301], [499, 399], [298, 350], [400, 298]]),
+      [[50, 100, 200], [50, 100, 200], [50, 100, 200], [255, 255, 255], [255, 255, 255]], '元の大きさで中央に置く');
+    await app.drag([400, 350], [500, 350]);
+    assert.deepEqual(await app.colors([[350, 350], [590, 350]]), [[255, 255, 255], [50, 100, 200]], '続けて動かせる');
+
+    // 紙より大きければ縮める(1600×700 → 800×350)
+    await app.page.evaluate(async () => {
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(await window.picture('image.png', 1600, 700, '#c86432'));
+      window.dispatchEvent(new ClipboardEvent('paste', { clipboardData, cancelable: true }));
+    });
+    await count(3);
+    assert.equal((await app.layerNames())[0], '貼り付けた画像');
+    assert.deepEqual(await app.colors([[2, 350], [797, 350], [400, 178], [400, 172]]),
+      [[200, 100, 50], [200, 100, 50], [200, 100, 50], [255, 255, 255]]);
+    await app.press('Control+z');
+    await count(2);
+
+    const drop = (make) => app.page.evaluate(async (source) => {
+      const dataTransfer = new DataTransfer();
+      for (const file of await eval(source)()) dataTransfer.items.add(file);
+      window.dispatchEvent(new DragEvent('drop', { dataTransfer, cancelable: true }));
+    }, String(make));
+    await drop(async () => [await window.picture('a.png', 10, 10, 'red'), await window.picture('b.png', 10, 10, 'red')]);
+    await count(4);
+    assert.deepEqual((await app.layerNames()).slice(0, 2), ['b', 'a']);
+
+    await drop(() => [new File(['文章'], 'x.txt')]);
+    await app.page.waitForFunction(() => document.getElementById('notice').textContent.includes('「x.txt」は画像として読めません'));
+    assert.match(app.problems.pop(), /画像として読めません/);
+
+    await app.press('Control+s');
+    await app.page.waitForFunction(() => document.getElementById('notice').textContent.includes('に保存しました'));
+    await app.click('layerDelete');
+    app.page.once('dialog', (d) => d.accept());
+    await drop(async () => [await (await (await navigator.storage.getDirectory()).getFileHandle('名称未設定.ora')).getFile()]);
+    await count(4);
+    assert.equal(await app.page.isDisabled('#undo'), true, '.ora は絵として開く');
     await app.done();
   },
 
