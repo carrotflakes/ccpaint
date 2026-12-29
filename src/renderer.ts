@@ -149,6 +149,8 @@ export class Renderer {
   selectionTransform: Affine = IDENTITY;
   /** 新しい紙にする範囲。その外を暗く表示する。キャンバスサイズを決めている間だけ使う */
   newPaper: Rect | null = null;
+  /** 紙の外の明るさ(0〜1) */
+  outside = 0;
   /** 描画中のストロークが触れたタイルと範囲 */
   private readonly touched = new Set<number>();
   private strokeBounds: Bounds | null = null;
@@ -204,7 +206,7 @@ export class Renderer {
 
     this.paperUniform = this.createUniform(16);
     this.styleBuffer = this.createUniform(16);
-    this.viewBuffer = this.createUniform(80);
+    this.viewBuffer = this.createUniform(96);
     this.jobBuffer = this.createUniform(32);
     this.sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
     this.committed = new MarkBuffer(device);
@@ -572,6 +574,7 @@ export class Renderer {
       axisX.x, axisX.y, axisY.x, axisY.y, origin.x, origin.y, view.zoom, picture.paper ? 1 : 0,
       back.a, back.b, back.c, back.d, back.e, back.f, this.selection ? 1 : 0, select === 'add' ? 1 : select ? 2 : 0,
       x, y, x + width, y + height,
+      this.outside, 0, 0, 0,
     ]));
     const encoder = this.device.createCommandEncoder();
     this.compose(encoder, picture);

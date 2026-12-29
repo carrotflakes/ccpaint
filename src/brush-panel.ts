@@ -6,9 +6,9 @@ import { brushSettings, selectorKey, type BrushSettings, type ParamValues, type 
 import { element } from './ui';
 
 const MAX_SIZE = 200;
-/** 見本の色。選んでいるボタンは地が明るくなる */
-const SAMPLE: Color = [0.92, 0.92, 0.92];
-const SAMPLE_PRESSED: Color = [0.11, 0.11, 0.11];
+/** 見本の色。暗い地には明るい色で描く */
+const LIGHT: Color = [0.92, 0.92, 0.92];
+const DARK: Color = [0.11, 0.11, 0.11];
 
 interface Item {
   button: HTMLButtonElement;
@@ -136,7 +136,7 @@ export class BrushPanel {
     this.size.disabled = !inUse && !selecting;
     this.renderList(this.ofKind(selecting ? 'select' : erase ? 'eraser' : 'ink'), current?.id);
     if (!current || !values) return;
-    this.renderItem(this.shownItem, current, SAMPLE);
+    this.renderItem(this.shownItem, current, this.sampleColor(false));
 
     this.size.value = String((Math.log(values.size) / Math.log(MAX_SIZE)) * 1000);
     this.sizeValue.value = `${values.size}px`;
@@ -170,12 +170,17 @@ export class BrushPanel {
       this.items.set(id, item);
       const pressed = id === selected;
       item.button.setAttribute('aria-pressed', String(pressed));
-      this.renderItem(item, loaded, pressed ? SAMPLE_PRESSED : SAMPLE);
+      this.renderItem(item, loaded, this.sampleColor(pressed));
       return item.button;
     });
     if (buttons.length !== this.list.children.length || buttons.some((button, i) => button !== this.list.children[i])) {
       this.list.replaceChildren(...buttons);
     }
+  }
+
+  /** 選んでいるボタンは、地の明暗がほかと逆になる */
+  private sampleColor(pressed: boolean): Color {
+    return pressed === (this.settings.theme === 'light') ? LIGHT : DARK;
   }
 
   private renderItem(item: Item, loaded: LoadedBrush, color: Color): void {

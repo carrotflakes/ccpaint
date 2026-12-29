@@ -35,6 +35,7 @@ import { invert, selectAll } from './selection';
 import { loadSettings, paramValues, parseColor, replaceSettings, saveSettings } from './settings';
 import { Stats } from './stats';
 import type { Picture, Tool, ToolHost, ToolName } from './tool';
+import { outsideGray, showTheme } from './theme';
 import { ToolPanel } from './tool-panel';
 import { element, Ui } from './ui';
 import { View, type Point } from './view';
@@ -44,6 +45,8 @@ const ZOOM_STEP = Math.SQRT2;
 
 async function start(): Promise<void> {
   const canvas = element<HTMLCanvasElement>('canvas');
+  const settings = loadSettings();
+  showTheme(settings.theme); // GPU の準備を待つ間に、違う配色を見せない
   const renderer = await Renderer.create(canvas, ({ filter: id, params: saved }) => {
     const found = registry.filter(id);
     if (!found?.filter.colorOnly) return undefined;
@@ -60,7 +63,7 @@ async function start(): Promise<void> {
     showError(`描画エラー: ${e.error.message}`);
   });
 
-  const settings = loadSettings();
+  renderer.outside = outsideGray();
   const stats = new Stats(element('stats'));
   const view = new View();
   let picture: Picture = new PaintDocument(renderer, settings.paperWidth, settings.paperHeight);
@@ -464,6 +467,12 @@ async function start(): Promise<void> {
       shiftPicture: (dx) => {
         view.pan(Math.round(dx * devicePixelRatio), 0);
         viewChanged();
+      },
+      themeChanged: () => {
+        showTheme(settings.theme);
+        renderer.outside = outsideGray();
+        brushPanel.render();
+        requestFrame();
       },
       selectAll: select(() => selectAll(picture.width, picture.height)),
       deselect: select(() => null),

@@ -11,7 +11,7 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 use tauri::ipc::{InvokeBody, Request, Response};
-use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, State, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 #[derive(Default)]
@@ -141,6 +141,11 @@ fn toggle_fullscreen(window: WebviewWindow) -> Result<bool, String> {
 }
 
 #[tauri::command]
+fn set_theme(window: WebviewWindow, light: bool) -> Result<(), String> {
+    described(window.set_theme(Some(if light { Theme::Light } else { Theme::Dark })))
+}
+
+#[tauri::command]
 fn set_modified(session: State<Session>, modified: bool) {
     session.modified.store(modified, Ordering::Relaxed);
 }
@@ -190,7 +195,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             pick_open, pick_save, read_file, write_file, take_opened,
             list_extensions, read_extension, open_extension_folder, pick_folder,
-            ask, toggle_fullscreen, set_modified, closing_received, close_window,
+            ask, toggle_fullscreen, set_theme, set_modified, closing_received, close_window,
             is_associated, set_associated,
         ])
         .setup(|app| {

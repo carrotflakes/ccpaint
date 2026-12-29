@@ -22,6 +22,7 @@ export interface Actions extends Record<(typeof ACTIONS)[number], () => void> {
   stepSize(direction: 1 | -1): void;
   /** 絵を横にずらす(CSS ピクセル) */
   shiftPicture(dx: number): void;
+  themeChanged(): void;
 }
 
 export interface UiState {
@@ -64,6 +65,12 @@ export class Ui {
       mirrored.checked = settings.mirrored;
       document.documentElement.classList.toggle('mirrored', settings.mirrored);
     });
+    const light = element<HTMLInputElement>('lightTheme');
+    light.addEventListener('change', () => {
+      this.change({ theme: light.checked ? 'light' : 'dark' });
+      this.actions.themeChanged();
+    });
+    this.syncs.push(() => (light.checked = settings.theme === 'light'));
     guardPanels(settings, (patch) => this.change(patch));
 
     for (const name of ACTIONS) element(name).addEventListener('click', () => actions[name]());

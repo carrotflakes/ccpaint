@@ -32,6 +32,9 @@ export const askNative = (message: string, yes: string) => invoke<boolean>('ask'
 /** 切り替えた後に、全画面になったか */
 export const toggleWindowFullscreen = () => invoke<boolean>('toggle_fullscreen');
 
+/** 窓の題名の帯を、画面の配色に合わせる */
+export const setWindowTheme = (light: boolean) => invoke<void>('set_theme', { light });
+
 /** 保存していない変更があると伝えておくと、閉じる前に尋ねられる */
 export const setModified = (modified: boolean) => invoke<void>('set_modified', { modified });
 

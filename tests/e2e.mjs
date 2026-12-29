@@ -2081,6 +2081,44 @@ const tests = {
     assert.deepEqual(await box('#tools'), [0, LEFT], '元に戻せる');
     await app.done();
   },
+  async 明るい配色に切り替える() {
+    const app = await open({ ...BLACK, paperWidth: 400 });
+    const { page } = app;
+    await app.press('0');
+    const outside = async () => (await app.colors([[20, 350]]))[0];
+    const styled = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor.match(/\d+/g).map(Number));
+    /** ブラシの見本の、線の明るさ */
+    const sample = () => page.locator('#brush-current canvas').evaluate((c) => {
+      const { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+      const inked = data.findIndex((v, i) => i % 4 === 3 && v > 250);
+      return data[inked - 1];
+    });
+    await app.stroke(line(300, 1, 250, 550));
+    assert.deepEqual(await outside(), [61, 61, 61]);
+    assert.ok(await sample() > 200);
+    const picture = [[400, 300], [400, 200], [300, 300]];
+    const before = await app.colors(picture);
+
+    await app.menu('#lightTheme');
+    if (shots) await page.screenshot({ path: `${shots}/light-menu.png` });
+    await page.keyboard.press('Escape');
+    await app.settle();
+    const light = await outside();
+    assert.ok(light[0] > 150 && light[0] < 220);
+    assert.deepEqual(light, await styled(), 'キャンバスの中も、画面の背景と同じ');
+    assert.ok(await sample() < 60, '見本は暗い線になる');
+    assert.deepEqual(await app.colors(picture), before, '絵の色は変わらない');
+
+    const again = await open({}, url, app.context);
+    assert.deepEqual(await again.page.evaluate(() => [document.documentElement.className, document.getElementById('lightTheme').checked]),
+      ['light', true], '開き直しても覚えている');
+    await again.page.close();
+    await app.menu('#lightTheme');
+    await page.keyboard.press('Escape');
+    await app.settle();
+    assert.deepEqual(await outside(), [61, 61, 61], '元に戻せる');
+    await app.done();
+  },
   async アプリで保存して閉じる() {
     const app = await openApp({ ...BLACK, penSize: 20, minSize: 100 });
     const { page } = app;
