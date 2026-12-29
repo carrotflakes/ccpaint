@@ -107,6 +107,13 @@ export function saveSettings(settings: Settings): void {
   localStorage.setItem(KEY, JSON.stringify(settings));
 }
 
+/** 書き出したファイルの中身で、今の設定を置き換える。使うには、画面を読み込み直す */
+export function replaceSettings(text: string): void {
+  const saved: unknown = JSON.parse(text);
+  if (typeof saved !== 'object' || saved === null || !('brushes' in saved)) throw new Error('ccpaint の設定ではありません');
+  localStorage.setItem(KEY, JSON.stringify(saved));
+}
+
 /** 選択ペンのときの設定は、描くときと混ざらないように分けて持つ */
 export function selectorKey(id: string): string {
   return `select/${id}`;

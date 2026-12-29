@@ -32,7 +32,7 @@ import { ResizePanel } from './resize-panel';
 import { SelectPen } from './select-pen';
 import { SelectTool, type SelectHost } from './select-tool';
 import { invert, selectAll } from './selection';
-import { loadSettings, paramValues, parseColor, saveSettings } from './settings';
+import { loadSettings, paramValues, parseColor, replaceSettings, saveSettings } from './settings';
 import { Stats } from './stats';
 import type { Picture, Tool, ToolHost, ToolName } from './tool';
 import { ToolPanel } from './tool-panel';
@@ -340,8 +340,25 @@ async function start(): Promise<void> {
     dialog.showModal();
   };
 
+  let leaving = false;
   window.addEventListener('beforeunload', (e) => {
-    if (picture.modified) e.preventDefault();
+    if (picture.modified && !leaving) e.preventDefault();
+  });
+
+  const exportSettings = fileTask('設定の書き出し', async () => {
+    const handle = await pickSave('json', 'ccpaint設定.json');
+    if (!handle) return;
+    await write(handle, new Blob([JSON.stringify(settings, null, 2)]));
+    notify(`${handle.name} に設定を書き出しました`);
+  });
+
+  const importSettings = fileTask('設定の読み込み', async () => {
+    if (picture.modified) throw new Error('先に絵を保存してください。読み込むと、新しい絵から始まります');
+    const handle = await pickOpen('json');
+    if (!handle) return;
+    replaceSettings(await (await read(handle)).text());
+    leaving = true;
+    location.reload();
   });
 
   /** ダブルクリックなどで渡されたファイルを開く */
@@ -416,6 +433,8 @@ async function start(): Promise<void> {
       save: save(false),
       saveAs: save(true),
       exportPng,
+      exportSettings,
+      importSettings,
       importImage: () => void importImages(pickImages),
       zoomIn: transform(ZOOM_STEP, 0),
       zoomOut: transform(1 / ZOOM_STEP, 0),

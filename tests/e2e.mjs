@@ -2192,6 +2192,31 @@ const tests = {
     await app.done();
   },
 
+  async 設定を書き出して読み込む() {
+    const app = await open({ ...BLACK });
+    const { page } = app;
+    await fakeDisk(page);
+    await app.slide('size', 700);
+    await page.click('[popovertarget=menu]');
+    await page.click('#mirrored');
+    await page.click('#exportSettings');
+    await page.waitForFunction(() => document.getElementById('notice').textContent.includes('設定を書き出しました'));
+    const saved = await page.evaluate(() => localStorage.getItem('ccpaint.settings'));
+    assert.deepEqual(JSON.parse(await readFile(page, 'ccpaint設定.json')), JSON.parse(saved));
+
+    await page.click('[popovertarget=menu]');
+    await page.click('#mirrored');
+    await app.slide('size', 200);
+    assert.notEqual(await page.evaluate(() => localStorage.getItem('ccpaint.settings')), saved);
+    await page.evaluate(() => { window.openName = 'ccpaint設定.json'; });
+    if (!await page.isVisible('#menu')) await page.click('[popovertarget=menu]');
+    await Promise.all([page.waitForEvent('load'), page.click('#importSettings')]);
+    await page.waitForFunction(() => !['', 'wait'].includes(document.getElementById('canvas').style.cursor));
+    assert.equal((await page.locator('#sidebar').boundingBox()).x, 0, '配置も戻る');
+    assert.deepEqual(JSON.parse(await page.evaluate(() => localStorage.getItem('ccpaint.settings'))), JSON.parse(saved));
+    await app.done();
+  },
+
   async 全画面にしても描ける() {
     const app = await open(BLACK);
     const full = () => app.page.evaluate(() => document.fullscreenElement === document.documentElement);

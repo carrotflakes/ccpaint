@@ -7,6 +7,7 @@ import type { View } from './view';
 const ACTIONS = [
   'useInk', 'useEraser', 'undo', 'redo', 'redraw',
   'create', 'open', 'save', 'saveAs', 'exportPng', 'importImage',
+  'exportSettings', 'importSettings',
   'zoomIn', 'zoomOut', 'actualSize', 'fit', 'rotateLeft', 'rotateRight', 'flip', 'fullscreen',
   'selectAll', 'deselect', 'invertSelection', 'fillSelection', 'clearSelection',
 ] as const;
