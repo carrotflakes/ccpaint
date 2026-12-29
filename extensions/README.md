@@ -268,6 +268,9 @@ fn render(p: vec2f) -> vec4f {
 | ファイル | 見どころ |
 |---|---|
 | `brushes/pen.ts` | 最小のブラシ |
+| `brushes/marker.ts` | 透ける線、紙に固定したむら |
+| `brushes/g-pen.ts` | 筆圧の効き方を変える、`state` で太さを遅らせる |
+| `brushes/brush-pen.ts` | 速さによるかすれ、`along` と `uv` を使う毛筋 |
 | `brushes/pencil.ts` | 紙の目、傾き、`state` で線をつなぐ |
 | `brushes/mix.ts` | `sample` で下の色を拾い、`state` に溜めて混ぜる |
 | `brushes/airbrush.ts` | `stamp` と `spacing`、`blend: 'build'` |
