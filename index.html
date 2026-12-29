@@ -135,6 +135,7 @@
         </div>
       </section>
     </aside>
+    <button id="unlock-touch" title="指での操作を許可: 次にペンで描くまで、このパネルを指で操作できる" aria-label="指での操作を許可" hidden><svg><use href="#i-lock" /></svg></button>
 
     <canvas id="canvas"></canvas>
     <svg id="outline" aria-hidden="true"><path /><path /></svg>
@@ -191,7 +192,7 @@
       </section>
       <section>
         <h2>液タブ</h2>
-        <label class="check" title="ペンを使うと自動で入る"><input id="ignorePanelTouch" type="checkbox" />パネルに触れた指や手を無視する</label>
+        <label class="check" title="ペンを使うと自動で入る"><input id="ignorePanelTouch" type="checkbox" />色とレイヤーのパネルで指を無視する</label>
         <label class="check"><input id="mirrored" type="checkbox" />道具とパネルの左右を入れ替える</label>
       </section>
       <section>

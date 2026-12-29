@@ -1991,12 +1991,46 @@ const tests = {
     assert.equal(await eye(), shown);
     assert.equal(await page.inputValue('#layerOpacity'), opacity, 'スライダーも動かない');
 
+    // ほかのパネルは指で押せる
+    await tap('#useEraser');
+    assert.equal(await page.getAttribute('#useEraser', 'aria-pressed'), 'true', '道具は指で押せる');
+    await tap('#useInk');
+
+    // 中央に出るボタンで解除でき、次に描くとまた無視する
+    const unlock = page.locator('#unlock-touch');
+    assert.equal(await unlock.isVisible(), true, '無視したら解除ボタンを出す');
+    const shakes = () => unlock.evaluate((e) => e.getAnimations().filter((a) => a.animationName === 'shake').length);
+    await unlock.evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)));
+    assert.equal(await shakes(), 0, '振動は止まる');
+    await unlock.evaluate((e) => {
+      e.dataset.shakes = '0';
+      e.addEventListener('animationstart', () => e.dataset.shakes++);
+    });
+    await tap('#layerAdd');
+    assert.equal(await unlock.getAttribute('data-shakes'), '1', '触れるたびに振動する');
+    await unlock.evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)));
+    const [button, side] = [await unlock.boundingBox(), await page.locator('#sidebar').boundingBox()];
+    near(button.x + button.width / 2, side.x + side.width / 2, 1, 'パネルの左右の中央');
+    near(button.y + button.height / 2, side.y + side.height / 2, 1, 'パネルの上下の中央');
+    if (shots) await page.screenshot({ path: `${shots}/unlock-touch.png` });
+    await tap('#unlock-touch');
+    assert.equal(await unlock.isVisible(), false);
+    await tap('#layers li:first-child .eye');
+    assert.notEqual(await eye(), shown, '解除すると指で押せる');
+    await tap('#layers li:first-child .eye');
+    await app.stroke(line(400, 1));
+    await tap('#layers li:first-child .eye');
+    assert.equal(await eye(), shown, 'ペンで描くと、また無視する');
+    await app.stroke(line(450, 1));
+    assert.equal(await unlock.isVisible(), false, '描き始めたらボタンを消す');
+
     // 手を載せたまま、ペンで描ける。パネルもペンで押せる
     const before = (await app.pixels()).ink;
     await touch('touchStart', [await at('#layers')]);
     await app.stroke(line(500, 1));
     await touch('touchEnd', []);
     assert.ok((await app.pixels()).ink > before + 100, '手を載せたまま描ける');
+    assert.equal(await unlock.isVisible(), false, '描くために載せた手では、解除ボタンを出さない');
     const [px, py] = await at('#layerAdd');
     for (const type of ['mousePressed', 'mouseReleased']) {
       await app.cdp.send('Input.dispatchMouseEvent', {

@@ -1,4 +1,4 @@
-import { guardPanels } from './panel-touch';
+import { guardPanel } from './panel-touch';
 import type { Settings } from './settings';
 import type { ToolName } from './tool';
 import type { View } from './view';
@@ -71,7 +71,7 @@ export class Ui {
       this.actions.themeChanged();
     });
     this.syncs.push(() => (light.checked = settings.theme === 'light'));
-    guardPanels(settings, (patch) => this.change(patch));
+    guardPanel(element('sidebar'), element('unlock-touch'), settings, (patch) => this.change(patch));
 
     for (const name of ACTIONS) element(name).addEventListener('click', () => actions[name]());
     element('pick').addEventListener('click', () => actions.togglePick());

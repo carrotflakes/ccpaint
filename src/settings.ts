@@ -30,7 +30,7 @@ export interface Settings {
   taperTarget: 'mouse' | 'all';
   /** 0〜100 */
   mouseSpeed: number;
-  /** パネルに触れた指を無視するか。auto は、初めてペンを使ったときに ignore になる */
+  /** 色とレイヤーのパネルに触れた指を無視するか。auto は、初めてペンを使ったときに ignore になる */
   panelTouch: 'auto' | 'ignore' | 'allow';
   /** 道具を右、パネルを左に置くか */
   mirrored: boolean;

@@ -279,6 +279,33 @@ section + section { border-top: 1px solid var(--line); }
 #layer-actions { display: flex; flex: none; margin: 4px -6px 0; }
 #layer-actions .tool { flex: 1; width: auto; }
 
+/* 指を無視したときに、パネルの中央に重ねて出す */
+#unlock-touch {
+  position: fixed;
+  z-index: 2;
+  top: 50%;
+  right: calc(var(--side) / 2);
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border-radius: 50%;
+  transform: translate(50%, -50%);
+  background: var(--on);
+  color: var(--on-text);
+  box-shadow: 0 6px 24px var(--shadow);
+  opacity: 0.75;
+  animation: shake 0.45s;
+}
+#unlock-touch svg { width: 24px; height: 24px; }
+@keyframes shake {
+  20%, 60% { translate: -3px; }
+  40%, 80% { translate: 3px; }
+}
+@media (prefers-reduced-motion: reduce) { #unlock-touch { animation: none; } }
+#unlock-touch:hover { background: var(--on); }
+
 /* --- キャンバスの上 --- */
 
 /* 指やペンでの操作をスクロールやズームに取られないようにする */
@@ -399,6 +426,7 @@ section + section { border-top: 1px solid var(--line); }
 :root.mirrored { --left: var(--side); --right: var(--rail); }
 .mirrored #tools { left: auto; right: 0; border-right: 0; border-left: 1px solid var(--line); }
 .mirrored #sidebar { right: auto; left: 0; border-left: 0; border-right: 1px solid var(--line); }
+.mirrored #unlock-touch { right: auto; left: calc(var(--side) / 2); transform: translate(-50%, -50%); }
 .mirrored #menu { left: auto; right: calc(var(--rail) + 8px); }
 .mirrored :is(#view-bar, #view-menu, .float) { right: auto; left: calc(var(--side) + 12px); }
 .mirrored :is(#layer-menu, #color-popover) { right: auto; left: calc(var(--side) + 8px); }
