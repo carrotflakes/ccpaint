@@ -174,6 +174,10 @@ section + section { border-top: 1px solid var(--line); }
 }
 #size:disabled { opacity: 0.35; }
 
+/* 準備ができるまでは枠だけを見せ、作りかけの中身を見せない */
+.loading { cursor: wait; }
+.loading :is(#canvas, .panel > *, .bar) { visibility: hidden; }
+
 /* --- 右のパネル --- */
 
 #sidebar {

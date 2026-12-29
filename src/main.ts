@@ -1,4 +1,3 @@
-import './style.css';
 import { AdjustPanel } from './adjust-panel';
 import {
   closeWindow, isApp, listExtensions, onClosing, onOpened, readExtension, setModified, silenceBrowser, takeOpened,
@@ -46,7 +45,7 @@ const ZOOM_STEP = Math.SQRT2;
 async function start(): Promise<void> {
   const canvas = element<HTMLCanvasElement>('canvas');
   const settings = loadSettings();
-  showTheme(settings.theme); // GPU の準備を待つ間に、違う配色を見せない
+  showTheme(settings.theme);
   const renderer = await Renderer.create(canvas, ({ filter: id, params: saved }) => {
     const found = registry.filter(id);
     if (!found?.filter.colorOnly) return undefined;
@@ -779,6 +778,10 @@ async function start(): Promise<void> {
     }),
     registry.start(),
   ]);
+  // 画面の大きさに合わせた紙を描いてから、パネルの中身と一緒に見せる
+  await nextFrame();
+  await nextFrame();
+  document.documentElement.classList.remove('loading');
   ready = true;
   updateCursor();
   if (isApp) {
@@ -789,6 +792,8 @@ async function start(): Promise<void> {
   }
   if (backups.length > 0) showRecovery(backups, restore, (error) => notify(`捨てられませんでした: ${messageOf(error)}`, true));
 }
+
+const nextFrame = () => new Promise(requestAnimationFrame);
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);

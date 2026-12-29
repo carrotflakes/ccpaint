@@ -2081,6 +2081,39 @@ const tests = {
     assert.deepEqual(await box('#tools'), [0, LEFT], '元に戻せる');
     await app.done();
   },
+  async 開く途中の画面を見せない() {
+    const context = await browser.newContext({ viewport: { width: WIDTH + LEFT + RIGHT, height: 700 } });
+    await context.addInitScript(() => localStorage.setItem('ccpaint.settings', '{"theme":"light"}'));
+    const page = await context.newPage();
+    let go;
+    const gate = new Promise((resolve) => { go = resolve; });
+    await page.route('**/src/main.ts*', async (route) => { await gate; await route.continue(); });
+    await page.goto(url, { waitUntil: 'commit' });
+    await page.waitForSelector('#close-dialog', { state: 'attached' });
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(184, 184, 184)', '初めから選んだ配色');
+    assert.equal((await page.locator('#tools').boundingBox()).width, LEFT, '枠は初めから同じ所にある');
+    for (const id of ['#tool-list', '#color-row', '#layer-actions', '#view-bar', '#canvas']) {
+      assert.equal(await page.isVisible(id), false, id);
+    }
+    go();
+    await page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
+    assert.deepEqual(await page.evaluate(() => [
+      document.querySelector('#brush-current span').textContent !== '',
+      document.querySelectorAll('#layers li').length,
+      document.getElementById('view-state').textContent !== '',
+    ]), [true, 1, true], '中身が揃ってから見せる');
+    for (const id of ['#tool-list', '#color-row', '#layer-actions', '#view-bar', '#canvas']) {
+      assert.equal(await page.isVisible(id), true, id);
+    }
+
+    // 始められないときは、理由が見える
+    await context.addInitScript(() => Object.defineProperty(navigator, 'gpu', { value: undefined }));
+    const broken = await context.newPage();
+    await broken.goto(url);
+    await broken.waitForSelector('#error', { state: 'visible' });
+    assert.match(await broken.textContent('#error'), /WebGPU に対応していません/);
+    await context.close();
+  },
   async 明るい配色に切り替える() {
     const app = await open({ ...BLACK, paperWidth: 400 });
     const { page } = app;
@@ -2140,8 +2173,8 @@ const tests = {
     await app.settle();
     assert.equal((await calls('close_window')).length, 0);
 
-    // 保存して閉じると、自動保存の控えも残らない
-    await autosaved(app);
+    // 保存して閉じると、自動保存の控えも残らない。ここまでの間に、もう自動保存されていることもある
+    await page.waitForFunction(() => document.getElementById('autosave-state').textContent.includes('自動保存しました'));
     await fake((p) => { window.fake.answers.pick_save = { path: p, name: '猫 1.ora' }; }, path);
     await fake(() => window.fake.emit('closing'));
     await page.click('#close-dialog button[value=save]');
