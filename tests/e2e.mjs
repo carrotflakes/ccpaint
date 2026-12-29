@@ -484,7 +484,7 @@ const tests = {
     await app.done();
   },
 
-  async 二本指でたたくと元に戻る() {
+  async 二本指でたたくと元に戻り_三本指でやり直す() {
     const app = await open({ ...BLACK, penSize: 20, minSize: 100 });
     const { touch, page } = app;
     for (const y of [100, 200, 300, 400]) await app.stroke(line(y, 1));
@@ -516,14 +516,28 @@ const tests = {
     await tap(two);
     assert.equal(await lines(), 2, '続けてたたける');
 
+    const three = [...two, [540, 500]];
+    await tap(three, [[304, 503], [422, 476], [538, 503]]);
+    assert.equal(await lines(), 3, '3 本指でやり直す');
+    assert.equal(await page.textContent('#view-state'), view, '3 本指でも表示は動かない');
+    await tap(three);
+    assert.equal(await lines(), 4, '続けてやり直せる');
+    await tap(three); // 400 に重ねて引いた 5 本目
+    assert.equal(await page.isDisabled('#redo'), true);
+    await tap(three);
+    assert.equal(await lines(), 4, 'やり直すものがなければ何もしない');
+    for (let i = 0; i < 3; i++) await tap(two);
+    assert.equal(await lines(), 2);
+
     await tap(two.slice(0, 1));
-    await tap([...two, [500, 520]]);
+    await tap([...three, [660, 480]]);
     await tap(two, [[300, 540], [420, 520]]);
+    await tap(three, [[300, 540], [420, 520], [540, 540]]);
     await app.press('0', '1');
     await touch('touchStart', two);
     await page.waitForTimeout(500);
     await touch('touchEnd', []);
-    assert.equal(await lines(), 2, '1 本、3 本、動かしたとき、長く置いたときは戻さない');
+    assert.equal(await lines(), 2, '1 本、4 本、動かしたとき、長く置いたときは何もしない');
 
     // 処理が遅れて届いても、実際に触れた時刻で判定する
     const late = (events) => page.evaluate((list) => {
@@ -1882,6 +1896,41 @@ const tests = {
     await app.done();
   },
 
+  async 全画面にしても描ける() {
+    const app = await open(BLACK);
+    const full = () => app.page.evaluate(() => document.fullscreenElement === document.documentElement);
+    const pressed = () => app.page.getAttribute('#fullscreen', 'aria-pressed');
+    const becomes = (state) => app.page.waitForFunction((s) => (document.fullscreenElement !== null) === s
+      && document.getElementById('fullscreen').ariaPressed === String(s), state);
+    assert.equal(await pressed(), 'false');
+    // 線を引いている間は切り替えない
+    await app.page.mouse.move(300, 300);
+    await app.page.mouse.down();
+    await app.page.mouse.move(360, 300, { steps: 4 });
+    await app.page.keyboard.press('f');
+    await app.page.mouse.up();
+    await app.settle();
+    assert.equal(await full(), false, '線の途中');
+    await app.press('Control+z');
+
+    await app.page.keyboard.press('f');
+    await becomes(true);
+    await app.settle();
+    await app.stroke(line(600, 1, 100, 400));
+    assert.ok((await app.pixels()).ink > 100, '全画面で描ける');
+    // 小窓も全画面の上に出る
+    await app.page.click('[popovertarget=menu]');
+    assert.equal(await app.page.isVisible('#menu'), true);
+    await app.page.keyboard.press('Escape');
+    await app.click('fullscreen');
+    await becomes(false);
+    await app.page.keyboard.press('F11');
+    await becomes(true);
+    // ボタンを通らずに抜けても、表示が合う
+    await app.page.evaluate(() => document.exitFullscreen());
+    await becomes(false);
+    await app.done();
+  },
   async メニューの外を押しても描かない() {
     const app = await open(BLACK);
     await app.page.click('[popovertarget=menu]');

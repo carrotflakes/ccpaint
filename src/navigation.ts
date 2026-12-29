@@ -8,8 +8,8 @@ export interface NavigationHost {
   /** 描いている最中は表示を動かさない */
   isBusy(): boolean;
   changed(): void;
-  /** 2 本指で軽くたたいた */
-  twoFingerTap(): void;
+  /** 指で軽くたたいたときにすること。本数ごと */
+  taps: Readonly<Record<number, (() => void) | undefined>>;
 }
 
 const SNAP = (3 * Math.PI) / 180;
@@ -165,16 +165,17 @@ export class Navigation {
     this.host.changed();
   }
 
-  /** 全部の指が離れたときに、2 本でたたいたのかを調べる */
+  /** 全部の指が離れたときに、何本でたたいたのかを調べる */
   private finishTap(now: number): void {
     if (!this.tap || this.touches.size > 0) return;
     const { time, from, start } = this.tap;
     this.tap = null;
-    if (from.size !== 2 || now - time > TAP_TIME || this.lastPen > time) return;
+    const action = this.host.taps[from.size];
+    if (!action || now - time > TAP_TIME || this.lastPen > time) return;
     // たたいた拍子にわずかに動いた表示を戻す
     this.host.view.copy(start);
     this.host.changed();
-    this.host.twoFingerTap();
+    action();
   }
 
   private onWheel(e: WheelEvent): void {

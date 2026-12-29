@@ -14,6 +14,7 @@ import { Encoder } from './file/encoder';
 import { readImage } from './file/image';
 import { readOra, writeOra } from './file/ora';
 import { FilterPanel } from './filter-panel';
+import { bindFullscreen } from './fullscreen';
 import { listenPointer } from './input';
 import { LayerPanel } from './layer-panel';
 import { isLocked, pathTo, surfacesOf } from './layer-tree';
@@ -343,6 +344,7 @@ async function start(): Promise<void> {
   };
 
   const undo = whenIdle(() => picture.undo());
+  const redo = whenIdle(() => picture.redo());
 
   const select = (change: () => Picture['structure']['selection']) => whenIdle(() => {
     const { structure } = picture;
@@ -359,11 +361,12 @@ async function start(): Promise<void> {
     if (painted) colorPanel.used(settings.color);
   });
 
+  const toggleFullscreen = bindFullscreen(element('fullscreen'), (error) => notify(`全画面にできませんでした: ${messageOf(error)}`, true));
   const ui = new Ui(
     settings,
     {
       undo,
-      redo: whenIdle(() => picture.redo()),
+      redo,
       redraw: whenIdle(() => brushTool.redraw()),
       groupLayer: () => element('layerGroup').click(),
       create,
@@ -388,6 +391,9 @@ async function start(): Promise<void> {
         if (working()) return;
         view.flipAt(center());
         viewChanged();
+      },
+      fullscreen: () => {
+        if (!working()) toggleFullscreen();
       },
       useInk: () => brushPanel.useKind('ink'),
       useEraser: () => brushPanel.useKind('eraser'),
@@ -623,7 +629,7 @@ async function start(): Promise<void> {
   };
 
   new Navigation(
-    { canvas, view, isBusy: working, changed: viewChanged, twoFingerTap: undo },
+    { canvas, view, isBusy: working, changed: viewChanged, taps: { 2: undo, 3: redo } },
     (cursor) => {
       navigationCursor = cursor;
       updateCursor();

@@ -6,7 +6,7 @@ import type { View } from './view';
 const ACTIONS = [
   'useInk', 'useEraser', 'undo', 'redo', 'redraw',
   'create', 'open', 'save', 'saveAs', 'exportPng', 'importImage',
-  'zoomIn', 'zoomOut', 'actualSize', 'fit', 'rotateLeft', 'rotateRight', 'flip',
+  'zoomIn', 'zoomOut', 'actualSize', 'fit', 'rotateLeft', 'rotateRight', 'flip', 'fullscreen',
   'selectAll', 'deselect', 'invertSelection', 'fillSelection', 'clearSelection',
 ] as const;
 
@@ -142,7 +142,10 @@ export class Ui {
     else if (key in TOOL_KEYS) this.actions.useTool(TOOL_KEYS[key]);
     else if (key === 'delete' || key === 'backspace') this.actions.clearSelection();
     else if (key === 'h') this.actions.flip();
-    else if (key === '0') this.actions.fit();
+    else if (key === 'f' || key === 'f11') {
+      // 押したままにしても、何度も切り替わらないようにする
+      if (!e.repeat) this.actions.fullscreen();
+    } else if (key === '0') this.actions.fit();
     else if (key === '1') this.actions.actualSize();
     else if (key === ',') this.actions.rotateLeft();
     else if (key === '.') this.actions.rotateRight();
