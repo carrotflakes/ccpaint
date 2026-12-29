@@ -19,6 +19,8 @@ export interface Actions extends Record<(typeof ACTIONS)[number], () => void> {
   togglePick(): void;
   groupLayer(): void;
   stepSize(direction: 1 | -1): void;
+  /** 絵を横にずらす(CSS ピクセル) */
+  shiftPicture(dx: number): void;
 }
 
 export interface UiState {
@@ -48,6 +50,19 @@ export class Ui {
     const ignoreTouch = element<HTMLInputElement>('ignorePanelTouch');
     ignoreTouch.addEventListener('change', () => this.change({ panelTouch: ignoreTouch.checked ? 'ignore' : 'allow' }));
     this.syncs.push(() => (ignoreTouch.checked = settings.panelTouch === 'ignore'));
+
+    const mirrored = element<HTMLInputElement>('mirrored');
+    mirrored.addEventListener('change', () => {
+      // パネルの間で同じ所に見えるよう、絵も一緒にずらす
+      const middle = () => (this.freeArea.left + this.freeArea.right) / 2;
+      const before = middle();
+      this.change({ mirrored: mirrored.checked });
+      this.actions.shiftPicture(middle() - before);
+    });
+    this.syncs.push(() => {
+      mirrored.checked = settings.mirrored;
+      document.documentElement.classList.toggle('mirrored', settings.mirrored);
+    });
     guardPanels(settings, (patch) => this.change(patch));
 
     for (const name of ACTIONS) element(name).addEventListener('click', () => actions[name]());
@@ -89,7 +104,8 @@ export class Ui {
   get freeArea(): { left: number; right: number } {
     const [tools, sidebar] = this.panels;
     if (tools.hidden) return { left: 0, right: innerWidth };
-    return { left: tools.getBoundingClientRect().right, right: sidebar.getBoundingClientRect().left };
+    const [left, right] = this.settings.mirrored ? [sidebar, tools] : [tools, sidebar];
+    return { left: left.getBoundingClientRect().right, right: right.getBoundingClientRect().left };
   }
 
   private change(patch: Partial<Settings>): void {

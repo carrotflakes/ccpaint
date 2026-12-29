@@ -7,8 +7,8 @@ import { View, type Point, type Rect } from './view';
 export interface ResizeHost extends Pick<ToolHost, 'renderer' | 'view' | 'changed' | 'requestFrame' | 'notify'> {
   document(): PaintDocument<unknown>;
   isBusy(): boolean;
-  /** 紙全体と、その外側へ広げる余地が見えるようにする。width は、隠れる右側の幅(CSS ピクセル) */
-  showAll(width: number): void;
+  /** 紙全体と、その外側へ広げる余地が見えるようにする。panel は、開いたパネルの左右の端(CSS ピクセル) */
+  showAll(panel: { left: number; right: number }): void;
 }
 
 /** 動かす辺。左か上なら -1、右か下なら 1、動かさないなら 0 */
@@ -127,7 +127,7 @@ export class ResizePanel implements Tool {
     element<HTMLButtonElement>('resizeToSelection').disabled = structure.selection === null;
     this.panel.hidden = false;
     this.before.copy(this.host.view);
-    this.host.showAll(innerWidth - this.panel.getBoundingClientRect().left);
+    this.host.showAll(this.panel.getBoundingClientRect());
     this.set({ x: 0, y: 0, width, height });
     this.host.changed();
   }

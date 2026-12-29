@@ -32,6 +32,8 @@ export interface Settings {
   mouseSpeed: number;
   /** パネルに触れた指を無視するか。auto は、初めてペンを使ったときに ignore になる */
   panelTouch: 'auto' | 'ignore' | 'allow';
+  /** 道具を右、パネルを左に置くか */
+  mirrored: boolean;
   /** 前回「新規」で選んだ紙の大きさ(px) */
   paperWidth: number;
   paperHeight: number;
@@ -55,6 +57,7 @@ const DEFAULTS: Settings = {
   taperTarget: 'mouse',
   mouseSpeed: 60,
   panelTouch: 'auto',
+  mirrored: false,
   paperWidth: 2400,
   paperHeight: 1600,
 };

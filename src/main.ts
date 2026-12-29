@@ -400,6 +400,10 @@ async function start(): Promise<void> {
       useTool: (tool) => toolPanel.use(tool),
       togglePick: () => setPicking(!picking),
       stepSize: (direction) => brushPanel.stepSize(direction),
+      shiftPicture: (dx) => {
+        view.pan(Math.round(dx * devicePixelRatio), 0);
+        viewChanged();
+      },
       selectAll: select(() => selectAll(picture.width, picture.height)),
       deselect: select(() => null),
       // 何も選んでいないときは紙全体に描けるので、反転しても選ぶ所がない
@@ -465,9 +469,11 @@ async function start(): Promise<void> {
     view,
     document: () => picture,
     renderer,
-    showAll(covered) {
-      const { x, y, height } = visibleArea();
-      const width = Math.max(1, canvas.width - covered * devicePixelRatio - x);
+    showAll(panel) {
+      const { left, right } = ui.freeArea;
+      const [from, to] = settings.mirrored ? [panel.right, right] : [left, panel.left];
+      const [x, width] = [from * devicePixelRatio, Math.max(1, (to - from) * devicePixelRatio)];
+      const { y, height } = visibleArea();
       const [mx, my] = [width * 0.1, height * 0.1];
       view.fit(picture.width, picture.height, { x: x + mx, y: y + my, width: width - mx * 2, height: height - my * 2 });
       viewChanged();

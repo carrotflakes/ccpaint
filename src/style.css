@@ -13,6 +13,9 @@
   --error: #7d2424;
   --rail: 64px;
   --side: 264px;
+  /* 左端と右端をふさぐ幅 */
+  --left: var(--rail);
+  --right: var(--side);
   font: 13px/1.4 "Yu Gothic UI", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
 }
 
@@ -114,7 +117,7 @@ section + section { border-top: 1px solid var(--line); }
   background: var(--panel);
 }
 
-/* --- 左の道具 --- */
+/* --- 道具 --- */
 
 /* パネルはキャンバスに重ねる。隠したときに絵が動かない */
 .panel {
@@ -274,7 +277,7 @@ section + section { border-top: 1px solid var(--line); }
 
 #selection-bar {
   top: 12px;
-  left: calc(50% + (var(--rail) - var(--side)) / 2);
+  left: calc(50% + (var(--left) - var(--right)) / 2);
   gap: 4px;
   padding: 4px;
   transform: translateX(-50%);
@@ -290,7 +293,7 @@ section + section { border-top: 1px solid var(--line); }
 #layer-menu { right: calc(var(--side) + 8px); bottom: 8px; width: 240px; }
 #layer-menu .wide:first-child { margin-top: 0; }
 
-/* 絵を隠しにくいよう、右のパネルの脇に置く */
+/* 絵を隠しにくいよう、パネルの脇に置く */
 .float {
   position: fixed;
   z-index: 1;
@@ -357,7 +360,7 @@ section + section { border-top: 1px solid var(--line); }
   position: fixed;
   z-index: 2;
   bottom: 72px;
-  left: calc(50% + (var(--rail) - var(--side)) / 2);
+  left: calc(50% + (var(--left) - var(--right)) / 2);
   max-width: min(480px, calc(100vw - var(--rail) - var(--side) - 32px));
   padding: 10px 16px;
   transform: translateX(-50%);
@@ -366,6 +369,15 @@ section + section { border-top: 1px solid var(--line); }
   border: 1px solid var(--line);
 }
 #error { bottom: 124px; background: var(--error); user-select: text; }
+
+/* --- 左右の入れ替え --- */
+:root.mirrored { --left: var(--side); --right: var(--rail); }
+.mirrored #tools { left: auto; right: 0; border-right: 0; border-left: 1px solid var(--line); }
+.mirrored #sidebar { right: auto; left: 0; border-left: 0; border-right: 1px solid var(--line); }
+.mirrored #menu { left: auto; right: calc(var(--rail) + 8px); }
+.mirrored :is(#view-bar, #view-menu, .float) { right: auto; left: calc(var(--side) + 12px); }
+.mirrored :is(#layer-menu, #color-popover) { right: auto; left: calc(var(--side) + 8px); }
+.mirrored #brush-popover { right: auto; left: calc(anchor(right) + 22px); }
 
 dialog {
   width: 320px;

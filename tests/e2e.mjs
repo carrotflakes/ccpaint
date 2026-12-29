@@ -1953,6 +1953,71 @@ const tests = {
     assert.equal(await layers(), 4, '指でも押せるように戻せる');
     await app.done();
   },
+  async 道具とパネルの左右を入れ替える() {
+    const app = await open(BLACK);
+    const { page } = app;
+    const box = async (selector) => {
+      const { x, width } = await page.locator(selector).boundingBox();
+      return [x, x + width];
+    };
+    const full = WIDTH + LEFT + RIGHT;
+    await app.stroke(line(300, 1));
+    await page.click('[popovertarget=menu]');
+    await page.click('#mirrored');
+    assert.deepEqual(await box('#sidebar'), [0, RIGHT]);
+    assert.deepEqual(await box('#tools'), [full - LEFT, full]);
+    const [, menuEnd] = await box('#menu');
+    assert.ok(menuEnd <= full - LEFT, 'メニューは道具の内側に出る');
+    if (shots) await page.screenshot({ path: `${shots}/mirrored-menu.png` });
+    await page.keyboard.press('Escape');
+    await app.settle();
+
+    // 絵はパネルの間に収まったまま。線の端の位置も、パネルとの間で変わらない
+    const ink = async (x0, x1) => {
+      const png = await page.screenshot({ clip: { x: x0, y: 250, width: x1 - x0, height: 100 } });
+      return page.evaluate(async (b64) => {
+        const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+        const c = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+        c.drawImage(bitmap, 0, 0);
+        const { data } = c.getImageData(0, 0, bitmap.width, bitmap.height);
+        let white = 0;
+        for (let i = 0; i < data.length; i += 4) if (data[i] > 250) white++;
+        return white / (data.length / 4);
+      }, png.toString('base64'));
+    };
+    assert.ok(await ink(RIGHT + 2, RIGHT + 40) > 0.99, '紙の左端がパネルのすぐ右にある');
+    assert.ok(await ink(full - LEFT - 40, full - LEFT - 2) > 0.99, '紙の右端が道具のすぐ左にある');
+    assert.ok(await ink(RIGHT + 200, RIGHT + 600) < 0.99, '線が見える');
+
+    // 小窓は、パネルの右に出る
+    for (const [button, popup] of [['#color-current', '#color-popover'], ['#brush-current', '#brush-popover'], ['#view-state', '#view-menu'], ['#layer-more', '#layer-menu']]) {
+      await page.click(button);
+      const [from, to] = await box(popup);
+      assert.ok(from >= RIGHT && to <= full - LEFT, `${popup} ${from}〜${to}`);
+      if (shots) await page.screenshot({ path: `${shots}/mirrored${popup.replace('#', '-')}.png` });
+      await page.keyboard.press('Escape');
+    }
+    await page.click('[popovertarget=menu]');
+    await page.click('#resize');
+    await app.settle();
+    const [from, to] = await box('#resize-panel');
+    assert.ok(from >= RIGHT && to <= full - LEFT);
+    const [frameStart, frameEnd] = await page.locator('#resize-frame rect').evaluateAll((all) => {
+      const boxes = all.map((r) => r.getBoundingClientRect());
+      return [Math.min(...boxes.map((b) => b.left)), Math.max(...boxes.map((b) => b.right))];
+    });
+    assert.ok(frameStart > to && frameEnd < full - LEFT, `枠がパネルに隠れない ${frameStart}`);
+    if (shots) await page.screenshot({ path: `${shots}/mirrored-resize.png` });
+    await page.keyboard.press('Escape');
+
+    await page.click('[popovertarget=menu]');
+    const again = await open({}, url, app.context);
+    assert.equal((await again.page.locator('#sidebar').boundingBox()).x, 0, '開き直しても覚えている');
+    await again.page.close();
+    await page.click('#mirrored');
+    assert.deepEqual(await box('#tools'), [0, LEFT], '元に戻せる');
+    await app.done();
+  },
   async 全画面にしても描ける() {
     const app = await open(BLACK);
     const full = () => app.page.evaluate(() => document.fullscreenElement === document.documentElement);
