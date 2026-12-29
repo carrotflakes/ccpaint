@@ -1,5 +1,6 @@
 import { files } from 'virtual:ccpaint-extensions';
 import type { Brush, Filter, Param } from './api';
+import { evaluate } from './evaluate';
 import type { BrushProgram, FilterProgram } from './programs';
 
 export interface LoadedBrush {
@@ -20,6 +21,19 @@ export interface Compiler {
   filter(filter: Filter): Promise<FilterProgram>;
 }
 
+/** 標準の拡張に重ねる、利用者のフォルダ。同じ名前のファイルは、こちらを使う */
+export interface ExtensionFolder {
+  /** version は、書き換えられると変わる */
+  list(): Promise<{ file: string; version: string }[]>;
+  read(file: string): Promise<string>;
+}
+
+/** フォルダの変更を調べる間隔(ミリ秒)。通知の届かない WSL のフォルダでも使えるよう、自分で見に行く */
+const SCAN_INTERVAL = 1000;
+/** フォルダの応答がなくても、これだけ待ったら描き始められるようにする */
+const FOLDER_PATIENCE = 3000;
+const FOLDER = '拡張のフォルダ';
+
 type Kind = 'brushes' | 'filters';
 type Loader = () => Promise<{ default?: unknown }>;
 
@@ -32,7 +46,15 @@ export class ExtensionRegistry {
   /** 読み込みが前後しても、最後に保存した内容が残るようにする */
   private readonly versions = new Map<string, number>();
 
-  constructor(private readonly compiler: Compiler, private readonly onChange: () => void) {}
+  /** 利用者のフォルダで見つけたファイルと、読んだ版 */
+  private readonly found = new Map<string, string>();
+  private scanning = false;
+
+  constructor(
+    private readonly compiler: Compiler,
+    private readonly onChange: () => void,
+    private readonly folder: ExtensionFolder | null = null,
+  ) {}
 
   get brushes(): LoadedBrush[] {
     return [...this.brushMap.values()].sort((a, b) => compare(a.brush, b.brush, a.id, b.id));
@@ -59,6 +81,39 @@ export class ExtensionRegistry {
     // 読み込んでいる間の保存も取りこぼさないよう、先に待ち受ける
     this.watch();
     await Promise.all(Object.entries(files).map(([file, loader]) => this.load(file, loader)));
+    const { folder } = this;
+    if (!folder) return;
+    await Promise.race([this.scan(folder), new Promise((r) => setTimeout(r, FOLDER_PATIENCE))]);
+    setInterval(() => {
+      if (!document.hidden) void this.scan(folder);
+    }, SCAN_INTERVAL);
+  }
+
+  /** 前に見たときから変わったファイルを読む */
+  private async scan(folder: ExtensionFolder): Promise<void> {
+    if (this.scanning) return;
+    this.scanning = true;
+    try {
+      const listed = new Map((await folder.list()).map(({ file, version }) => [file, version]));
+      if (this.errorMap.delete(FOLDER)) this.onChange();
+      const gone = [...this.found.keys()].filter((file) => !listed.has(file));
+      const changed = [...listed].filter(([file, version]) => this.found.get(file) !== version);
+      for (const file of gone) this.found.delete(file);
+      for (const [file, version] of changed) this.found.set(file, version);
+      await Promise.all([
+        ...changed.map(([file]) => this.load(file, async () => evaluate(file, await folder.read(file)))),
+        // 重ねていたファイルが消えたら、標準の拡張に戻す
+        ...gone.map((file) => (files[file] ? this.load(file, files[file]) : this.remove(file))),
+      ]);
+    } catch (error) {
+      const message = messageOf(error);
+      if (this.errorMap.get(FOLDER) !== message) {
+        this.report(FOLDER, message);
+        this.onChange();
+      }
+    } finally {
+      this.scanning = false;
+    }
   }
 
   /** 描いている途中に起きた、拡張のコードの例外を記録する */
