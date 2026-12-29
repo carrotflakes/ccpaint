@@ -1896,6 +1896,63 @@ const tests = {
     await app.done();
   },
 
+  async パネルに載せた手では操作しない() {
+    const app = await open(BLACK);
+    const { page, touch } = app;
+    const at = async (selector) => {
+      await page.locator(selector).scrollIntoViewIfNeeded();
+      const box = await page.locator(selector).boundingBox();
+      return [box.x + box.width / 2 - LEFT, box.y + box.height / 2];
+    };
+    const tap = async (selector) => {
+      await touch('touchStart', [await at(selector)]);
+      await touch('touchEnd', []);
+      await app.settle();
+    };
+    const layers = () => page.locator('#layers li').count();
+    const eye = () => page.innerHTML('#layers li:first-child .eye');
+    await tap('#layerAdd');
+    assert.equal(await layers(), 2, 'ペンを使うまでは指で押せる');
+
+    await app.stroke(line(300, 1)); // ペンで描く
+    const [shown, opacity] = [await eye(), await page.inputValue('#layerOpacity')];
+    await tap('#layerAdd');
+    await tap('#layers li:first-child .eye');
+    await tap('#layerOpacity');
+    const [x, y] = await at('#layerOpacity');
+    await touch('touchStart', [[x, y]]);
+    await touch('touchMove', [[x - 40, y]]);
+    await touch('touchEnd', []);
+    await app.settle();
+    assert.equal(await layers(), 2, 'ペンを使ったら、ボタンは効かない');
+    assert.equal(await eye(), shown);
+    assert.equal(await page.inputValue('#layerOpacity'), opacity, 'スライダーも動かない');
+
+    // 手を載せたまま、ペンで描ける。パネルもペンで押せる
+    const before = (await app.pixels()).ink;
+    await touch('touchStart', [await at('#layers')]);
+    await app.stroke(line(500, 1));
+    await touch('touchEnd', []);
+    assert.ok((await app.pixels()).ink > before + 100, '手を載せたまま描ける');
+    const [px, py] = await at('#layerAdd');
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await app.cdp.send('Input.dispatchMouseEvent', {
+        type, x: px + LEFT, y: py, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1, pointerType: 'pen',
+      });
+    }
+    await app.settle();
+    assert.equal(await layers(), 3, 'ペンでは押せる');
+
+    // 設定で戻せて、その後にペンを使っても勝手に変わらない
+    await page.click('[popovertarget=menu]');
+    assert.equal(await page.isChecked('#ignorePanelTouch'), true);
+    await page.click('#ignorePanelTouch');
+    await page.keyboard.press('Escape');
+    await app.stroke(line(600, 1));
+    await tap('#layerAdd');
+    assert.equal(await layers(), 4, '指でも押せるように戻せる');
+    await app.done();
+  },
   async 全画面にしても描ける() {
     const app = await open(BLACK);
     const full = () => app.page.evaluate(() => document.fullscreenElement === document.documentElement);

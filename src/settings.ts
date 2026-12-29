@@ -30,6 +30,8 @@ export interface Settings {
   taperTarget: 'mouse' | 'all';
   /** 0〜100 */
   mouseSpeed: number;
+  /** パネルに触れた指を無視するか。auto は、初めてペンを使ったときに ignore になる */
+  panelTouch: 'auto' | 'ignore' | 'allow';
   /** 前回「新規」で選んだ紙の大きさ(px) */
   paperWidth: number;
   paperHeight: number;
@@ -52,6 +54,7 @@ const DEFAULTS: Settings = {
   pressureCurve: 0,
   taperTarget: 'mouse',
   mouseSpeed: 60,
+  panelTouch: 'auto',
   paperWidth: 2400,
   paperHeight: 1600,
 };
