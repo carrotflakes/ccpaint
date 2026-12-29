@@ -1896,6 +1896,34 @@ const tests = {
     await app.done();
   },
 
+  async 透明な所は市松模様で見せる() {
+    for (const [paperWidth, paperHeight] of [[600, 400], [300, 600]]) {
+      const app = await open({ ...BLACK, penSize: 40, minSize: 100, paperWidth, paperHeight });
+      const { page } = app;
+      await app.press('0');
+      await app.stroke(line(350, 1));
+      await page.waitForFunction(() => document.querySelector('#layers li canvas').width > 10, null, { timeout: 8000 });
+      await app.settle();
+      const { x, y, width, height } = await page.locator('#layers li canvas').boundingBox();
+      const png = await page.screenshot({ clip: { x, y, width, height } });
+      if (shots) writeFileSync(`${shots}/clear-${paperWidth}.png`, await page.screenshot());
+      // 枠の中央の高さから少し外れた、線のない行の明るさ
+      const row = await page.evaluate(async (b64) => {
+        const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+        const c = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
+        c.drawImage(bitmap, 0, 0);
+        const { data } = c.getImageData(0, 7, bitmap.width, 1);
+        return Array.from({ length: bitmap.width }, (_, i) => data[i * 4]);
+      }, png.toString('base64'));
+      const count = (level) => row.filter((v) => Math.abs(v - level) < 4).length;
+      const shown = Math.min(45, 30 * paperWidth / paperHeight);
+      near(count(0xb9), shown / 2, 5, '暗います目');
+      near(count(0xe9), shown / 2, 5, '明るいます目');
+      near(count(0xb9) + count(0xe9), shown, 3, '絵の範囲だけに出す');
+      await app.done();
+    }
+  },
+
   async パネルに載せた手では操作しない() {
     const app = await open(BLACK);
     const { page, touch } = app;

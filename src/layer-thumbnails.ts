@@ -1,6 +1,7 @@
 import { toStraight } from './file/pixels';
 import type { LayerNode } from './layer-tree';
 import type { Renderer, Surface } from './renderer';
+import { trimToPicture } from './ui';
 
 /** 画素の密度が 2 倍の画面でも足りる大きさ */
 const MAX_WIDTH = 90;
@@ -73,6 +74,7 @@ export class LayerThumbnails {
         const { canvas } = thumbnail;
         canvas.width = pixels.width;
         canvas.height = pixels.height;
+        if (!isMask) trimToPicture(canvas, MAX_WIDTH / MAX_HEIGHT);
         const data = new Uint8ClampedArray(toStraight(pixels, false).buffer);
         for (let i = 0; i < data.length; i += 4) {
           // マスクは、見せる所を白で表す

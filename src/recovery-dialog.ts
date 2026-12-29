@@ -1,5 +1,5 @@
 import { deleteBackup, type Backup } from './file/backups';
-import { element } from './ui';
+import { element, trimToPicture } from './ui';
 
 const TIME = new Intl.DateTimeFormat('ja', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
@@ -12,6 +12,7 @@ export function showRecovery(backups: readonly Backup[], restore: (backup: Backu
     const image = document.createElement('canvas');
     const { width, height, data } = backup.thumbnail;
     Object.assign(image, { width, height });
+    trimToPicture(image, 150 / 110); // style.css の #recovery-list canvas と同じ
     image.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(data), width, height), 0, 0);
     const text = document.createElement('div');
     const name = document.createElement('b');

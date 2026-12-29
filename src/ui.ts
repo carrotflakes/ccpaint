@@ -183,6 +183,13 @@ export function element<T extends HTMLElement = HTMLElement>(id: string): T {
   return found as T;
 }
 
+/** object-fit: contain で余った所を切り落とし、背景の市松模様を絵の範囲だけに出す。box は表示する枠の縦横比 */
+export function trimToPicture(canvas: HTMLCanvasElement, box: number): void {
+  const ratio = canvas.width / canvas.height / box;
+  const cut = (shown: number) => `${Math.max(0, (1 - shown) * 50)}%`;
+  canvas.style.clipPath = `inset(${cut(1 / ratio)} ${cut(ratio)} round 3px)`;
+}
+
 /** index.html の #icons にある絵 */
 export function icon(name: string): SVGElement {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
