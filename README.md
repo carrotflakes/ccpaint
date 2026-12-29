@@ -1,6 +1,6 @@
 # ccpaint
 
-キレのある線画を気持ちよく描くための、自分用ペイントソフト。TypeScript と WebGPU で作り、将来 Tauri で Windows アプリにする。
+キレのある線画を気持ちよく描くための、自分用ペイントソフト。TypeScript と WebGPU で作り、ブラウザでも、Tauri で包んだ Windows アプリでも動く。
 
 ## 動かす
 
@@ -16,6 +16,27 @@ Windows の Chrome か Edge で http://localhost:5173 を開く。
 保存していない変更は、手が止まるたびに(描き続けていても 20 秒ごとに)ブラウザの中へ自動保存する。落ちたり保存せずに閉じたりしても、次に開いたときに復元できる。自分のファイルは、Ctrl+S を押すまで書き換わらない。自動保存は開いたブラウザごとに別で、ファイルに保存すると消える。
 
 クリッピング、マスク、調整レイヤー、透明部分の保護、編集ロックは OpenRaster に決まりがなく、このソフトで開いたときだけ元どおりになる。ほかのソフトに見たままを渡すときは PNG に書き出す。
+
+## Windows アプリ
+
+```sh
+npm run build:app
+```
+
+`dist-app/ccpaint.exe` ができる。インストールは要らないので、Windows の好きなフォルダに置いて起動する。作り直したら、アプリを閉じてから同じ場所に上書きする。
+
+作るのに要るもの(WSL2):
+
+- Rust。版は `src-tauri/rust-toolchain.toml` にあり、rustup なら初回に自動で入る
+- LLVM 14(`llvm-rc` と `lld`)と、[xwin](https://github.com/Jake-Shadle/xwin) で取った Windows のライブラリ。`~/.cargo/config.toml` の `[target.x86_64-pc-windows-msvc]` に、リンカ `lld-14` とライブラリの場所を書く
+
+ブラウザ版との違い:
+
+- ファイルは Windows の画面で選ぶ。上書き保存に、ブラウザの許可は要らない
+- 保存していない変更があるまま閉じようとすると、保存するかを尋ねる
+- メニューの「.ora をダブルクリックで開く」を入れると、.ora をこのアプリに関連付ける。exe を別の場所へ移したら、入れ直す
+- 窓は 1 つだけ。別の .ora をダブルクリックすると、開いている窓で開く
+- 拡張は「ドキュメント\ccpaint\extensions」から読む(下の「拡張」)
 
 ## 操作
 
@@ -91,6 +112,9 @@ Windows の Chrome か Edge で http://localhost:5173 を開く。
 ブラシとフィルタは `extensions/` に 1 ファイルずつ置く。保存すると、描いている絵を残したまま反映される。
 書き方は [extensions/README.md](extensions/README.md)。AI に頼むときは、この文書を読ませる。
 
+Windows アプリには、標準の拡張が入っている。メニューの「拡張のフォルダ」に置いたファイルはそれに重なり、同じ名前なら置き換わる。保存すると、アプリでも 1 秒ほどで反映される。
+フォルダには `\\wsl.localhost\…\ccpaint\extensions` も選べる。このリポジトリで書いた拡張を、アプリを作り直さずに試せる。
+
 ## 確認
 
 ```sh
@@ -98,6 +122,7 @@ npm test          # 計算とファイル形式
 npm run check:extensions  # 拡張だけを調べる
 npm run test:e2e  # ブラウザで実際に描いて画素を調べる(要 npx playwright-core install chromium)
 npm run build     # 型チェックとビルド
+npm run build:app # Windows アプリ
 ```
 
 ## 構成

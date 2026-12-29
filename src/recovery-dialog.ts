@@ -1,4 +1,5 @@
 import { deleteBackup, type Backup } from './file/backups';
+import { ask } from './file/disk';
 import { element, trimToPicture } from './ui';
 
 const TIME = new Intl.DateTimeFormat('ja', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -29,12 +30,14 @@ export function showRecovery(backups: readonly Backup[], restore: (backup: Backu
     restoring.autofocus = i === 0;
     row.append(
       button('捨てる', () => {
-        if (!confirm(`「${backup.name}」の保存していない変更を捨てますか? 元に戻せません。`)) return;
-        // 消し終える前に一覧から外すと、すぐに閉じられたときに、捨てたはずの絵が次も出てくる
-        void deleteBackup(backup.id).then(() => {
+        const discard = async () => {
+          if (!await ask(`「${backup.name}」の保存していない変更を捨てますか? 元に戻せません。`, '捨てる')) return;
+          // 消し終える前に一覧から外すと、すぐに閉じられたときに、捨てたはずの絵が次も出てくる
+          await deleteBackup(backup.id);
           item.remove();
           if (list.children.length === 0) dialog.close();
-        }, failed);
+        };
+        discard().catch(failed);
       }),
       restoring,
     );

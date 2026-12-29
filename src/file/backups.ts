@@ -1,11 +1,12 @@
 /** 自動保存した絵の置き場所。ブラウザの中の保存領域を使い、利用者のファイルには触らない */
 import type { Pixels } from '../renderer';
+import type { DiskFile } from './disk';
 
 export interface Backup {
   id: string;
   /** 元のファイルの名前と、上書き保存の相手 */
   name: string;
-  handle: FileSystemFileHandle | null;
+  handle: DiskFile | null;
   savedAt: Date;
   /** アルファ非乗算 */
   thumbnail: Pixels;

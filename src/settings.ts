@@ -34,6 +34,8 @@ export interface Settings {
   panelTouch: 'auto' | 'ignore' | 'allow';
   /** 道具を右、パネルを左に置くか */
   mirrored: boolean;
+  /** Windows アプリで拡張を読むフォルダ。空なら標準の場所 */
+  extensionFolder: string;
   /** 前回「新規」で選んだ紙の大きさ(px) */
   paperWidth: number;
   paperHeight: number;
@@ -58,6 +60,7 @@ const DEFAULTS: Settings = {
   mouseSpeed: 60,
   panelTouch: 'auto',
   mirrored: false,
+  extensionFolder: '',
   paperWidth: 2400,
   paperHeight: 1600,
 };

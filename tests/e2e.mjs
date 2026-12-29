@@ -280,6 +280,41 @@ async function serveExtensions(name, files) {
 const brushFile = (name, body, more = '') =>
   `import { defineBrush } from 'ccpaint';\nexport default defineBrush({ name: '${name}', defaults: { size: 20, minSize: 100, smoothing: 0 }, ${more}\n  step({ prev, point, line, stamp }) { ${body} },\n});\n`;
 
+/** Windows アプリの窓(src-tauri/)の代わり。window.fake で、中身と次に選ぶ答えを変えられる */
+const fakeWindow = () => {
+  const callbacks = new Map();
+  const fake = {
+    files: {}, extensions: {}, answers: {}, calls: [], listeners: {}, opened: null, modified: false,
+    emit: (event) => fake.listeners[event]({ event, payload: null }),
+  };
+  window.fake = fake;
+  const commands = {
+    'plugin:event|listen': ({ event, handler }) => { fake.listeners[event] = callbacks.get(handler); },
+    read_file: ({ path }) => fake.files[path].slice().buffer,
+    write_file: (body, { headers }) => { fake.files[decodeURIComponent(headers.path)] = body.slice(); },
+    take_opened: () => { const { opened } = fake; fake.opened = null; return opened; },
+    set_modified: ({ modified }) => { fake.modified = modified; },
+    list_extensions: () => Object.entries(fake.extensions).map(([file, code]) => ({ file, version: code })),
+    read_extension: ({ file }) => fake.extensions[file],
+    is_associated: () => false,
+  };
+  window.__TAURI_INTERNALS__ = {
+    transformCallback(callback) {
+      callbacks.set(callbacks.size + 1, callback);
+      return callbacks.size;
+    },
+    async invoke(command, args, options) {
+      if (command !== 'list_extensions') fake.calls.push([command, args instanceof Uint8Array ? null : args]);
+      return command in commands ? commands[command](args, options) : fake.answers[command] ?? null;
+    },
+  };
+};
+const openApp = async (settings) => {
+  const context = await browser.newContext({ viewport: { width: WIDTH + LEFT + RIGHT, height: 700 } });
+  await context.addInitScript(fakeWindow);
+  return open(settings, url, context);
+};
+
 const tests = {
   async 筆圧で太さが変わる() {
     const app = await open({ ...BLACK, penSize: 20 });
@@ -2046,6 +2081,117 @@ const tests = {
     assert.deepEqual(await box('#tools'), [0, LEFT], '元に戻せる');
     await app.done();
   },
+  async アプリで保存して閉じる() {
+    const app = await openApp({ ...BLACK, penSize: 20, minSize: 100 });
+    const { page } = app;
+    const fake = (act, arg) => page.evaluate(act, arg);
+    const calls = (name) => fake((n) => window.fake.calls.filter(([c]) => c === n).map(([, args]) => args), name);
+    const path = String.raw`C:\絵\猫 1.ora`;
+    await app.stroke(line(200, 1));
+    assert.equal(await fake(() => window.fake.modified), true);
+
+    // 閉じようとして、やめる
+    await fake(() => window.fake.emit('closing'));
+    assert.equal((await calls('closing_received')).length, 1);
+    await page.click('#close-dialog button[value=""]');
+    assert.equal((await calls('close_window')).length, 0);
+
+    // 保存先を選ばなければ、閉じない
+    await fake(() => window.fake.emit('closing'));
+    await page.click('#close-dialog button[value=save]');
+    await app.settle();
+    assert.equal((await calls('close_window')).length, 0);
+
+    // 保存して閉じると、自動保存の控えも残らない
+    await autosaved(app);
+    await fake((p) => { window.fake.answers.pick_save = { path: p, name: '猫 1.ora' }; }, path);
+    await fake(() => window.fake.emit('closing'));
+    await page.click('#close-dialog button[value=save]');
+    await page.waitForFunction(() => window.fake.calls.some(([c]) => c === 'close_window'));
+    assert.equal(await fake((p) => window.fake.files[p].length > 1000, path), true);
+    assert.equal(await fake(() => window.fake.modified), false);
+    assert.match(await page.title(), /^猫 1\.ora/);
+    const backups = () => fake(() => new Promise((resolve) => {
+      indexedDB.open('ccpaint').onsuccess = ({ target: { result } }) => {
+        result.transaction('backups').objectStore('backups').count().onsuccess = (e) => resolve(e.target.result);
+      };
+    }));
+    assert.equal(await backups(), 0);
+
+    // 続けて描いて上書き保存する。PNG は同じフォルダから選び始める
+    const one = await app.pixels();
+    await app.stroke(line(400, 1));
+    const two = await app.pixels();
+    await app.press('Control+s');
+    await page.waitForFunction(() => !window.fake.modified);
+    assert.equal((await calls('pick_save')).length, 2);
+    await fake(() => { window.fake.answers.pick_save = null; });
+    await app.press('Control+Shift+e');
+    assert.deepEqual((await calls('pick_save')).at(-1), { title: 'PNG 画像', extension: 'png', name: '猫 1.png', folder: path.slice(0, -'猫 1.ora'.length) });
+
+    // ダブルクリックで渡されたファイルを開く。捨てないと答えたら、そのまま
+    await app.stroke(line(500, 1));
+    const three = await app.pixels();
+    const give = async () => {
+      await fake((p) => { window.fake.opened = { path: p, name: '猫 1.ora' }; window.fake.emit('opened'); }, path);
+      await app.settle();
+    };
+    await give();
+    assert.equal((await calls('ask')).length, 1);
+    same(await app.pixels(), three, '捨てない');
+    await fake(() => { window.fake.answers.ask = true; });
+    await give();
+    await page.waitForFunction(() => !window.fake.modified);
+    await app.press('1');
+    same(await app.pixels(), two, '保存したとおりに開く');
+    assert.ok(one.ink < two.ink);
+
+    // 捨てて閉じると、控えも消える
+    await app.stroke(line(600, 1));
+    await autosaved(app);
+    assert.equal(await backups(), 1);
+    const closed = (await calls('close_window')).length;
+    await fake(() => window.fake.emit('closing'));
+    await page.click('#close-dialog button[value=discard]');
+    await page.waitForFunction((n) => window.fake.calls.filter(([c]) => c === 'close_window').length > n, closed);
+    assert.equal(await backups(), 0);
+    await app.done();
+  },
+
+  async アプリで拡張のフォルダを読む() {
+    const app = await openApp({ ...BLACK });
+    const { page } = app;
+    const save = (file, code) => page.evaluate(([f, c]) => {
+      if (c === null) delete window.fake.extensions[f];
+      else window.fake.extensions[f] = c;
+    }, [file, code]);
+    const named = (id, name) => page.waitForFunction(([i, n]) =>
+      (document.querySelector(`[data-brush="${i}"]`)?.textContent.trim() ?? null) === n, [id, name], { timeout: 8000 });
+    await app.stroke(line(200, 1));
+    const before = await app.pixels();
+    await save('brushes/dots.ts', brushFile('点々', 'line(prev ?? point, point, { size: 5 });'));
+    await named('dots', '点々');
+    await save('brushes/pen.ts', brushFile('私のペン', 'line(prev ?? point, point);'));
+    await named('pen', '私のペン');
+    await save('brushes/dots.ts', "import { defineBrush } from 'ccpaint';\nexport default defineBrush({ name: });");
+    await page.waitForFunction(() => document.getElementById('extension-errors').textContent.includes('brushes/dots.ts'));
+    await named('dots', '点々'); // 直すまでは前の版を使う
+    await save('brushes/dots.ts', null);
+    await named('dots', null);
+    await save('brushes/pen.ts', null);
+    await named('pen', 'ペン'); // 標準のペンに戻る
+    assert.equal(await page.textContent('#extension-errors'), '');
+    same(await app.pixels(), before, '絵は残る');
+    assert.equal(await page.isHidden('#resetExtensionFolder'), true);
+
+    // 窓ごと全画面にする
+    await page.evaluate(() => { window.fake.answers.toggle_fullscreen = true; });
+    await app.press('f');
+    assert.equal(await page.getAttribute('#fullscreen', 'aria-pressed'), 'true');
+    assert.equal(await page.evaluate(() => document.fullscreenElement), null);
+    await app.done();
+  },
+
   async 全画面にしても描ける() {
     const app = await open(BLACK);
     const full = () => app.page.evaluate(() => document.fullscreenElement === document.documentElement);

@@ -1,5 +1,9 @@
 import './style.css';
 import { AdjustPanel } from './adjust-panel';
+import {
+  closeWindow, isApp, listExtensions, onClosing, onOpened, readExtension, setModified, silenceBrowser, takeOpened,
+} from './app';
+import { bindAppMenu } from './app-menu';
 import { Autosave } from './autosave';
 import { BrushPanel } from './brush-panel';
 import { BrushTool } from './brush-tool';
@@ -9,7 +13,7 @@ import type { Color } from './extension/api';
 import { compileBrush, compileFilter, paramNumbers } from './extension/programs';
 import { ExtensionRegistry } from './extension/registry';
 import { leftBackups, type Backup } from './file/backups';
-import { pickImages, pickOpen, pickSave, write } from './file/disk';
+import { ask, type DiskFile, pickImages, pickOpen, pickSave, read, write } from './file/disk';
 import { Encoder } from './file/encoder';
 import { readImage } from './file/image';
 import { readOra, writeOra } from './file/ora';
@@ -61,7 +65,9 @@ async function start(): Promise<void> {
   const view = new View();
   let picture: Picture = new PaintDocument(renderer, settings.paperWidth, settings.paperHeight);
   /** 上書き保存の相手。まだ保存していなければ null */
-  let file: FileSystemFileHandle | null = null;
+  let file: DiskFile | null = null;
+  /** 窓に伝えてある、保存していない変更の有無 */
+  let toldModified = false;
   let fileBusy = false;
   let frame = 0;
   /** view が合わせてある、紙の左上 */
@@ -118,6 +124,10 @@ async function start(): Promise<void> {
     element('paper-size').textContent = `${picture.width} × ${picture.height}`;
     if (!picture.modified) element('autosave-state').textContent = '';
     autosave.changed();
+    if (isApp && picture.modified !== toldModified) {
+      toldModified = picture.modified;
+      void setModified(toldModified);
+    }
     requestFrame();
   };
 
@@ -167,7 +177,7 @@ async function start(): Promise<void> {
     refresh();
   };
 
-  const mayDiscard = () => !picture.modified || confirm('保存していない変更があります。破棄しますか?');
+  const mayDiscard = async () => !picture.modified || ask('保存していない変更があります。破棄しますか?', '破棄する');
 
   /** 時間のかかるファイル操作を 1 つずつ行い、失敗を知らせる */
   const fileTask = (name: string, task: () => Promise<void>) => async () => {
@@ -184,7 +194,7 @@ async function start(): Promise<void> {
     }
   };
 
-  const saveTo = async (handle: FileSystemFileHandle) => {
+  const saveTo = async (handle: DiskFile) => {
     notify('保存しています…');
     // 書き出している間も描けるよう、この時点の状態を写し取る
     const { position, structure, width, height } = picture;
@@ -203,7 +213,7 @@ async function start(): Promise<void> {
   };
 
   const save = (as: boolean) => fileTask('保存', async () => {
-    const handle = (!as && file) || await pickSave('ora', fileName());
+    const handle = (!as && file) || await pickSave('ora', fileName(), file);
     if (handle) await saveTo(handle);
   });
 
@@ -213,7 +223,7 @@ async function start(): Promise<void> {
   };
 
   /** handle は上書き保存の相手 */
-  const load = async (data: Blob, handle: FileSystemFileHandle | null, backup?: Backup) => {
+  const load = async (data: Blob, handle: DiskFile | null, backup?: Backup) => {
     const loaded = await readOra(new Uint8Array(await data.arrayBuffer()));
     if (Math.max(loaded.width, loaded.height) > renderer.maxSize) {
       throw new Error(`この GPU で扱えるのは ${renderer.maxSize}px までです`);
@@ -235,9 +245,9 @@ async function start(): Promise<void> {
   };
 
   const open = fileTask('読み込み', async () => {
-    if (!mayDiscard()) return;
-    const handle = await pickOpen();
-    if (handle) await load(await handle.getFile(), handle);
+    if (!await mayDiscard()) return;
+    const handle = await pickOpen('ora');
+    if (handle) await load(await read(handle), handle);
   });
 
   const restore = (backup: Backup) => fileTask('復元', async () => {
@@ -246,7 +256,7 @@ async function start(): Promise<void> {
   })();
 
   const exportPng = fileTask('書き出し', async () => {
-    const handle = await pickSave('png', fileName().replace(/\.ora$/, '.png'));
+    const handle = await pickSave('png', fileName().replace(/\.ora$/i, '.png'), file);
     if (!handle) return;
     const { structure } = picture;
     const { data } = await encoder.run('flat', await renderer.readPicture(structure), structure.paper);
@@ -299,7 +309,7 @@ async function start(): Promise<void> {
     const items = [...e.dataTransfer!.items].filter(({ kind }) => kind === 'file');
     const handle = items[index].getAsFileSystemHandle(); // この場で頼まないと受け取れない
     void fileTask('読み込み', async () => {
-      if (mayDiscard()) await load(files[index], await handle as FileSystemFileHandle | null);
+      if (await mayDiscard()) await load(files[index], await handle as FileSystemFileHandle | null);
     })();
   });
 
@@ -322,8 +332,8 @@ async function start(): Promise<void> {
     file = null;
     replacePicture(() => new PaintDocument(renderer, settings.paperWidth, settings.paperHeight));
   });
-  const create = () => {
-    if (working() || fileBusy || filtering() || !mayDiscard()) return;
+  const create = async () => {
+    if (working() || fileBusy || filtering() || !await mayDiscard()) return;
     widthInput.value = String(settings.paperWidth);
     heightInput.value = String(settings.paperHeight);
     preset.selectedIndex = 0;
@@ -333,6 +343,38 @@ async function start(): Promise<void> {
   window.addEventListener('beforeunload', (e) => {
     if (picture.modified) e.preventDefault();
   });
+
+  /** ダブルクリックなどで渡されたファイルを開く */
+  const openGiven = async () => {
+    const given = await takeOpened();
+    if (!given) return;
+    while (working() || fileBusy) await new Promise(requestAnimationFrame);
+    if (!accepting()) {
+      notify(`開いている画面を閉じてから、もう一度 ${given.name} を開いてください`, true);
+      return;
+    }
+    await fileTask('読み込み', async () => {
+      if (await mayDiscard()) await load(await read(given), given);
+    })();
+  };
+
+  /** 窓を閉じようとしたときに、保存していない変更をどうするか尋ねる */
+  const closing = () => {
+    const closeDialog = element<HTMLDialogElement>('close-dialog');
+    if (closeDialog.open) return;
+    closeDialog.returnValue = '';
+    closeDialog.onclose = async () => {
+      if (closeDialog.returnValue === 'save') {
+        await save(false)();
+        if (picture.modified) return; // 取り消したか、失敗した
+        await autosave.finish(); // 控えが残ると、次に開いたときに復元を勧めてしまう
+      } else if (closeDialog.returnValue === 'discard') {
+        await autosave.discard().catch(console.error);
+      } else return;
+      await closeWindow();
+    };
+    closeDialog.showModal();
+  };
 
   // --- 操作の受け付け ---
 
@@ -369,7 +411,7 @@ async function start(): Promise<void> {
       redo,
       redraw: whenIdle(() => brushTool.redraw()),
       groupLayer: () => element('layerGroup').click(),
-      create,
+      create: () => void create(),
       open,
       save: save(false),
       saveAs: save(true),
@@ -429,6 +471,10 @@ async function start(): Promise<void> {
       showExtensionErrors(registry.errors);
       updateCursor();
     },
+    isApp ? {
+      list: () => listExtensions(settings.extensionFolder),
+      read: (name) => readExtension(settings.extensionFolder, name),
+    } : null,
   );
 
   const colorPanel = new ColorPanel(settings, () => saveSettings(settings));
@@ -707,6 +753,12 @@ async function start(): Promise<void> {
   ]);
   ready = true;
   updateCursor();
+  if (isApp) {
+    silenceBrowser();
+    bindAppMenu(settings, () => saveSettings(settings), (error) => notify(messageOf(error), true));
+    await Promise.all([onOpened(() => void openGiven()), onClosing(closing)]);
+    await openGiven();
+  }
   if (backups.length > 0) showRecovery(backups, restore, (error) => notify(`捨てられませんでした: ${messageOf(error)}`, true));
 }
 

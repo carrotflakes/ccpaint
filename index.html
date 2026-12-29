@@ -192,6 +192,17 @@
         <label class="check" title="ペンを使うと自動で入る"><input id="ignorePanelTouch" type="checkbox" />パネルに触れた指や手を無視する</label>
         <label class="check"><input id="mirrored" type="checkbox" />道具とパネルの左右を入れ替える</label>
       </section>
+      <section id="app-menu" hidden>
+        <h2>Windows アプリ</h2>
+        <label class="check"><input id="associated" type="checkbox" />.ora をダブルクリックで開く</label>
+        <h2 class="small">拡張のフォルダ</h2>
+        <p id="extension-folder" class="note"></p>
+        <div class="row actions">
+          <button id="openExtensionFolder">開く</button>
+          <button id="pickExtensionFolder">変える</button>
+        </div>
+        <button id="resetExtensionFolder" class="wide">標準のフォルダに戻す</button>
+      </section>
       <section>
         <details>
           <summary>計測</summary>
@@ -274,6 +285,14 @@
       <h2 id="recovery-title">保存していない絵が残っています</h2>
       <ul id="recovery-list"></ul>
       <button id="recovery-later" class="wide" type="button">あとで決める</button>
+    </dialog>
+    <dialog id="close-dialog" aria-labelledby="close-title">
+      <form method="dialog">
+        <h2 id="close-title">保存していない変更があります</h2>
+        <button class="wide" value="save">保存して閉じる</button>
+        <button class="wide" value="discard">保存せずに閉じる</button>
+        <button class="wide" value="">やめる</button>
+      </form>
     </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>

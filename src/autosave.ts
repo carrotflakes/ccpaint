@@ -1,4 +1,5 @@
 import { deleteBackup, holdBackup, putBackup } from './file/backups';
+import type { DiskFile } from './file/disk';
 import type { Encoder, LayerImage } from './file/encoder';
 import { writeOra } from './file/ora';
 import { toStraight } from './file/pixels';
@@ -18,7 +19,7 @@ export interface AutosaveHost {
   renderer: Renderer;
   encoder: Encoder;
   document(): Picture;
-  file(): { name: string; handle: FileSystemFileHandle | null };
+  file(): { name: string; handle: DiskFile | null };
   /** 今は読み出せないか。late なら、線を描いている途中でも読み出す */
   isBusy(late: boolean): boolean;
   saved(at: Date): void;
@@ -76,6 +77,20 @@ export class Autosave {
   stop(): void {
     this.stopped = true;
     clearTimeout(this.timer);
+  }
+
+  /** 残っている処理が終わるまで待つ。閉じる直前に使う */
+  finish(): Promise<void> {
+    return this.queue;
+  }
+
+  /** 変更を捨てて閉じるときに、控えも消す */
+  discard(): Promise<void> {
+    this.stop();
+    this.queue = this.queue.then(async () => {
+      if (this.stored) await deleteBackup(this.id);
+    });
+    return this.queue;
   }
 
   private has(picture: Picture): boolean {
