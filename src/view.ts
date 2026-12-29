@@ -72,6 +72,12 @@ export class View {
     this.y += dy;
   }
 
+  /** 紙の左上が (x, y) に変わっても、絵を画面の同じ所に映す */
+  shiftOrigin({ x, y }: Point): void {
+    const { a, b, c, d } = this.matrix();
+    this.pan(a * x + c * y, b * x + d * y);
+  }
+
   /** 画面上の pivot に映っている点を動かさずに、倍率と角度を変える */
   transformAt(pivot: Point, zoom: number, angle: number): void {
     const fixed = this.exactPaper(pivot);

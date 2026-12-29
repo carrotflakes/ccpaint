@@ -1,6 +1,6 @@
 import type { PaintDocument, Structure } from './document';
 import { writeParams } from './extension/programs';
-import { replaceNode } from './layer-tree';
+import { isLocked, replaceNode } from './layer-tree';
 import type { ExtensionRegistry, LoadedFilter } from './extension/registry';
 import { buildParamFields } from './param-fields';
 import type { Renderer, Surface } from './renderer';
@@ -88,7 +88,8 @@ export class FilterPanel {
     const layer = host.document().active;
     const refused = layer.kind !== 'layer' ? 'フィルタをかけるレイヤーを選んでください'
       : !layer.visible ? '非表示のレイヤーにはフィルタをかけられません'
-      : layer.locked && !loaded.filter.colorOnly ? '透明部分を保護しているので、色だけを変えるフィルタしか使えません'
+      : isLocked(host.document().structure.layers, layer.id) ? 'ロックしたレイヤーにはフィルタをかけられません'
+      : layer.alphaLocked && !loaded.filter.colorOnly ? '透明部分を保護しているので、色だけを変えるフィルタしか使えません'
       : null;
     if (layer.kind !== 'layer' || refused) {
       host.notify(refused!);

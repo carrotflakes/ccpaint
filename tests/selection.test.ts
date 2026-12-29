@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { combine, createSelection, invert, selectAll, shift } from '../src/selection';
+import { combine, createSelection, invert, place, selectAll, shift } from '../src/selection';
 
 const row = (...values: number[]) => createSelection(values.length, 1, new Uint8Array(values));
 const values = (selection: ReturnType<typeof row>) => selection && [...selection.mask];
@@ -32,5 +32,14 @@ describe('選択範囲', () => {
     expect(values(shift(selection, -1, 1))).toEqual([0, 0, 0, 2, 3, 0]);
     expect(shift(selection, 3, 0)).toBeNull();
     expect(shift(selection, 0, -9)).toBeNull();
+  });
+
+  it('紙の大きさを変えると、絵と同じだけずれる', () => {
+    const selection = createSelection(3, 2, new Uint8Array([1, 2, 3, 4, 5, 6]))!;
+    expect(values(place(selection, { x: -1, y: -1 }, 5, 3))).toEqual([0, 0, 0, 0, 0, 0, 1, 2, 3, 0, 0, 4, 5, 6, 0]);
+    expect(values(place(selection, { x: 1, y: 1 }, 2, 1))).toEqual([5, 6]);
+    expect(place(selection, { x: 3, y: 0 }, 2, 2)).toBeNull();
+    // 選んだ所だけを切り取ったら、選択は要らなくなる
+    expect(place(selectAll(4, 4), { x: 1, y: 1 }, 2, 2)).toBeNull();
   });
 });

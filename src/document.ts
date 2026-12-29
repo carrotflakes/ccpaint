@@ -1,6 +1,7 @@
-import { createLayer, pathTo, surfacesOf, type LayerNode, type LayerNodes, type NodeId } from './layer-tree';
+import { createLayer, mapSurfaces, pathTo, surfacesOf, walk, type LayerNode, type LayerNodes, type NodeId } from './layer-tree';
 import type { Renderer, Surface } from './renderer';
-import type { Selection } from './selection';
+import { place, type Selection } from './selection';
+import type { Point, Rect } from './view';
 import { TILE_BYTES, type Snapshot } from './tiles';
 
 export interface Structure {
@@ -18,18 +19,26 @@ export interface Structure {
 export interface PaintTarget {
   readonly surface: Surface;
   /** 透明な所を保護する */
-  readonly locked: boolean;
+  readonly alphaLocked: boolean;
+}
+
+/** 紙の大きさと位置。x と y は、開いたときの紙の左上から見た、今の紙の左上 */
+interface Sheet extends Rect {
+  readonly structure: Structure;
 }
 
 type Command<T> =
   | { kind: 'paint'; surface: Surface; snapshot: Snapshot; source: T | null }
-  | { kind: 'structure'; before: Structure; after: Structure };
+  | { kind: 'structure'; before: Structure; after: Structure }
+  | { kind: 'resize'; before: Sheet; after: Sheet };
 
 const MAX_HISTORY_BYTES = 512 * 1024 * 1024;
 
 /** レイヤー構成と編集履歴。T は操作を描き直すための情報 */
 export class PaintDocument<T> {
   private current: Structure;
+  /** 今の紙。大きさを変えるたびに作り直す */
+  private sheet: Rect;
   /** スライダーを動かしている間など、履歴に積む前の変更があるときの元の状態 */
   private beforePreview: Structure | null = null;
   private undoStack: Command<T>[] = [];
@@ -42,18 +51,32 @@ export class PaintDocument<T> {
 
   constructor(
     private readonly renderer: Renderer,
-    readonly width: number,
-    readonly height: number,
+    width: number,
+    height: number,
     /** setPaper の後に呼ばれ、最初の構成を作る */
     build: (renderer: Renderer) => Structure = (r) => {
       const layer = createLayer(r.createSurface(), 'レイヤー 1');
       return { layers: [layer], active: layer.id, editMask: false, paper: true, selection: null };
     },
   ) {
+    this.sheet = { x: 0, y: 0, width, height };
     renderer.setPaper(width, height);
     this.current = build(renderer);
     for (const surface of surfacesOf(this.current.layers)) this.surfaces.add(surface);
     this.savedAt = this.bottom;
+  }
+
+  get width(): number {
+    return this.sheet.width;
+  }
+
+  get height(): number {
+    return this.sheet.height;
+  }
+
+  /** 開いたときの紙の左上から見た、今の紙の左上。紙の大きさを変えても、絵を画面の同じ所に見せるのに使う */
+  get origin(): Point {
+    return this.sheet;
   }
 
   get structure(): Structure {
@@ -67,7 +90,7 @@ export class PaintDocument<T> {
   /** 描く先の画素。グループや調整レイヤーを選んでいれば null */
   get target(): PaintTarget | null {
     const { active } = this;
-    if (this.current.editMask && active.mask) return { surface: active.mask, locked: false };
+    if (this.current.editMask && active.mask) return { surface: active.mask, alphaLocked: false };
     return active.kind === 'layer' ? active : null;
   }
 
@@ -129,6 +152,25 @@ export class PaintDocument<T> {
     this.push({ kind: 'structure', before, after: next });
   }
 
+  /** 今の紙から見た area を、新しい紙にする。はみ出した絵は失われるが、履歴で戻せる */
+  resize({ x, y, width, height }: Rect): void {
+    const { renderer } = this;
+    const { layers, selection, ...rest } = this.beforePreview ?? this.current;
+    const before: Sheet = { ...this.sheet, structure: { layers, selection, ...rest } };
+    this.setSheet({ x: this.sheet.x + x, y: this.sheet.y + y, width, height });
+    const origin = { x, y };
+    // マスクは、紙の端での見せ方を外へ延ばす。広げた所が急に隠れたり現れたりしない
+    const masks = new Set([...walk(layers)].map((n) => n.mask));
+    const structure: Structure = {
+      ...rest,
+      layers: layers.map((node) => mapSurfaces(node, (s) => renderer.placeSurface(s, origin, masks.has(s)))),
+      selection: selection && place(selection, origin, width, height),
+    };
+    this.show(structure);
+    for (const surface of surfacesOf(structure.layers)) this.surfaces.add(surface);
+    this.push({ kind: 'resize', before, after: { ...this.sheet, structure } });
+  }
+
   /** 描き込んだ後に、その前の画素を渡して履歴に積む */
   painted(surface: Surface, snapshot: Snapshot, source: T | null): void {
     this.push({ kind: 'paint', surface, snapshot, source });
@@ -159,9 +201,18 @@ export class PaintDocument<T> {
     this.beforePreview = null;
     if (command.kind === 'paint') {
       this.renderer.swap(command.surface, command.snapshot);
+    } else if (command.kind === 'resize') {
+      const { structure, ...sheet } = command[side];
+      this.setSheet(sheet);
+      this.show(structure);
     } else {
       this.show(command[side]);
     }
+  }
+
+  private setSheet(sheet: Rect): void {
+    this.sheet = sheet;
+    this.renderer.setPaper(sheet.width, sheet.height);
   }
 
   private show(next: Structure): void {
@@ -193,10 +244,14 @@ export class PaintDocument<T> {
       (sum, c) => sum + (c.kind === 'paint' ? c.snapshot.tiles.size * TILE_BYTES : 0),
       0,
     );
-    const hidden = this.surfaces.size - [...surfacesOf(this.current.layers)].length;
-    const selections = new Set(this.undoStack.map((c) => (c.kind === 'structure' ? c.after.selection : null)));
-    selections.delete(null);
-    return tiles + (hidden * 4 + selections.size) * this.width * this.height;
+    const shown = new Set(surfacesOf(this.current.layers));
+    const hidden = [...this.surfaces].reduce(
+      (sum, s) => sum + (shown.has(s) ? 0 : s.texture.width * s.texture.height * 4),
+      0,
+    );
+    const selections = new Set(this.undoStack.map((c) =>
+      (c.kind === 'structure' ? c.after : c.kind === 'resize' ? c.after.structure : null)?.selection));
+    return tiles + hidden + [...selections].reduce((sum, s) => sum + (s?.mask.length ?? 0), 0);
   }
 
   /** 今の構成からも履歴からも戻れなくなったレイヤーを解放する */
@@ -206,7 +261,10 @@ export class PaintDocument<T> {
       if (command.kind === 'paint') {
         reachable.add(command.surface);
       } else {
-        for (const surface of surfacesOf([...command.before.layers, ...command.after.layers])) reachable.add(surface);
+        const { before, after } = command.kind === 'resize'
+          ? { before: command.before.structure, after: command.after.structure }
+          : command;
+        for (const surface of surfacesOf([...before.layers, ...after.layers])) reachable.add(surface);
       }
     }
     for (const surface of this.surfaces) {

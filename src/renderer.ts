@@ -2,6 +2,7 @@ import cutCode from './shaders/cut.wgsl?raw';
 import displayCode from './shaders/display.wgsl?raw';
 import flatCode from './shaders/flat.wgsl?raw';
 import fullscreenCode from './shaders/fullscreen.wgsl?raw';
+import placeCode from './shaders/place.wgsl?raw';
 import shrinkCode from './shaders/shrink.wgsl?raw';
 import strokeCode from './shaders/stroke.wgsl?raw';
 import { IDENTITY, invert, isShift, type Affine } from './affine';
@@ -13,7 +14,7 @@ import { LAYER_FORMAT, STROKE_FORMAT, type BrushProgram, type FilterProgram } fr
 import type { Adjustment, LayerNodes } from './layer-tree';
 import type { Selection } from './selection';
 import { TileStore, type Snapshot } from './tiles';
-import type { View } from './view';
+import type { Rect, View } from './view';
 
 const MASK_FORMAT: GPUTextureFormat = 'r8unorm';
 /** 少しずつ読み出すとき、続けて使ってよい時間(ミリ秒) */
@@ -26,6 +27,8 @@ export interface StrokeStyle {
   build: boolean;
   /** 透明な所を保護するか */
   lock: boolean;
+  /** 選択ペンで描くとき、選択範囲に足すか削るか。絵には焼き込まない */
+  select?: 'add' | 'subtract';
 }
 
 /** レイヤーやマスク 1 枚分の画素。アルファ乗算済み */
@@ -119,6 +122,7 @@ export class Renderer {
   private readonly flatErasePipeline: GPURenderPipeline;
   private readonly cutPipeline: GPURenderPipeline;
   private readonly shrinkPipeline: GPURenderPipeline;
+  private readonly placePipeline: GPURenderPipeline;
 
   private readonly strokeLayout: GPUBindGroupLayout;
   private readonly flatLayout: GPUBindGroupLayout;
@@ -143,6 +147,8 @@ export class Renderer {
   private selection: Selection | null = null;
   /** 選択範囲の縁を、どう変形して表示するか。動かしている途中だけ使う */
   selectionTransform: Affine = IDENTITY;
+  /** 新しい紙にする範囲。その外を暗く表示する。キャンバスサイズを決めている間だけ使う */
+  newPaper: Rect | null = null;
   /** 描画中のストロークが触れたタイルと範囲 */
   private readonly touched = new Set<number>();
   private strokeBounds: Bounds | null = null;
@@ -194,10 +200,11 @@ export class Renderer {
     this.displayPipeline = simplePipeline(display, format);
     this.cutPipeline = simplePipeline(shader(cutCode), LAYER_FORMAT);
     this.shrinkPipeline = simplePipeline(shader(shrinkCode), LAYER_FORMAT);
+    this.placePipeline = simplePipeline(shader(placeCode), LAYER_FORMAT);
 
     this.paperUniform = this.createUniform(16);
     this.styleBuffer = this.createUniform(16);
-    this.viewBuffer = this.createUniform(64);
+    this.viewBuffer = this.createUniform(80);
     this.jobBuffer = this.createUniform(32);
     this.sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
     this.committed = new MarkBuffer(device);
@@ -209,7 +216,7 @@ export class Renderer {
     return this.device.limits.maxTextureDimension2D;
   }
 
-  /** 紙の大きさを決め、作業用テクスチャを作り直す。以前の Surface は使えなくなる */
+  /** 紙の大きさを決め、作業用テクスチャを作り直す。以前の Surface は、元の大きさに戻すまで描けない */
   setPaper(width: number, height: number): void {
     if (this.workspace) {
       const { stroke, tail, picture, selection, tiles } = this.workspace;
@@ -247,6 +254,8 @@ export class Renderer {
           { binding: 1, resource: pictureView },
           { binding: 2, resource: this.sampler },
           { binding: 3, resource: selectionView },
+          { binding: 4, resource: strokeView },
+          { binding: 5, resource: tailView },
         ],
       }),
     };
@@ -279,6 +288,16 @@ export class Renderer {
     );
     this.device.queue.submit([encoder.finish()]);
     return copy;
+  }
+
+  /** 前の大きさの紙の画素を、今の紙に写す。今の紙の左上は、前の紙の origin にある。extend なら端の画素を外へ延ばす */
+  placeSurface(source: Surface, origin: { x: number; y: number }, extend: boolean): Surface {
+    const placed = this.createSurface();
+    this.device.queue.writeBuffer(this.jobBuffer, 0, new Float32Array([origin.x, origin.y, extend ? 1 : 0, 0]));
+    const encoder = this.device.createCommandEncoder();
+    this.drawOnce(encoder, this.placePipeline, placed.view, [{ buffer: this.jobBuffer }, source.view]);
+    this.device.queue.submit([encoder.finish()]);
+    return placed;
   }
 
   /** 選択範囲の中だけを写し取る。何も選んでいなければ全体になる */
@@ -397,6 +416,26 @@ export class Renderer {
     this.endStroke(encoder);
     this.device.queue.submit([encoder.finish()]);
     return snapshot;
+  }
+
+  /** 残りの印を描き、ストロークの濃さ(0〜255)を読み出して捨てる。紙に触れていなければ null */
+  async readStroke(rest: Marks): Promise<{ bounds: Bounds; alpha: Uint8Array } | null> {
+    this.addToStroke(rest);
+    const { strokeView } = this.paper;
+    const bounds = this.strokeBounds;
+    const encoder = this.device.createCommandEncoder();
+    this.drawMarks(encoder, this.committed, strokeView, 'load');
+    if (!bounds) {
+      this.endStroke(encoder);
+      this.device.queue.submit([encoder.finish()]);
+      return null;
+    }
+    const reading = this.shrink(encoder, strokeView, 1, bounds);
+    this.cancelStroke(); // 読み出しは送り終えているので、すぐ次の線を描き始められる
+    const { data } = await reading;
+    const alpha = new Uint8Array(data.length / 4);
+    for (let i = 0; i < alpha.length; i++) alpha[i] = data[i * 4 + 3];
+    return { bounds, alpha };
   }
 
   /** source にフィルタをかけた結果を target に書く。値は先に writeParams で渡しておく */
@@ -527,9 +566,12 @@ export class Renderer {
   present(picture: PictureInput, view: View): void {
     const { axisX, axisY, origin } = view.inverse();
     const back = invert(this.selectionTransform);
+    const select = this.style?.select;
+    const { x, y, width, height } = this.newPaper ?? { x: 0, y: 0, width: 0, height: 0 };
     this.device.queue.writeBuffer(this.viewBuffer, 0, new Float32Array([
       axisX.x, axisX.y, axisY.x, axisY.y, origin.x, origin.y, view.zoom, picture.paper ? 1 : 0,
-      back.a, back.b, back.c, back.d, back.e, back.f, this.selection ? 1 : 0, 0,
+      back.a, back.b, back.c, back.d, back.e, back.f, this.selection ? 1 : 0, select === 'add' ? 1 : select ? 2 : 0,
+      x, y, x + width, y + height,
     ]));
     const encoder = this.device.createCommandEncoder();
     this.compose(encoder, picture);
@@ -578,14 +620,16 @@ export class Renderer {
     return this.shrink(encoder, this.paper.pictureView, scale);
   }
 
-  private async shrink(encoder: GPUCommandEncoder, source: GPUTextureView, scale: number): Promise<Pixels> {
+  /** area だけを縮めて読み出す。最初の await までに送信を終える */
+  private async shrink(encoder: GPUCommandEncoder, source: GPUTextureView, scale: number, area = this.whole): Promise<Pixels> {
     const { device } = this;
+    const { left, top, right, bottom } = area;
     const texture = device.createTexture({
-      size: [Math.ceil(this.paper.width / scale), Math.ceil(this.paper.height / scale)],
+      size: [Math.ceil((right - left) / scale), Math.ceil((bottom - top) / scale)],
       format: LAYER_FORMAT,
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
     });
-    device.queue.writeBuffer(this.jobBuffer, 0, new Float32Array([scale, 0, 0, 0]));
+    device.queue.writeBuffer(this.jobBuffer, 0, new Float32Array([scale, left, top, 0]));
     this.drawOnce(encoder, this.shrinkPipeline, texture.createView(), [{ buffer: this.jobBuffer }, source]);
     const pixels = await this.readTexture(encoder, texture);
     texture.destroy();
@@ -694,7 +738,9 @@ export class Renderer {
 
   private compose(encoder: GPUCommandEncoder, picture: PictureInput): void {
     if (!this.dirty) return;
-    this.compositor.compose(encoder, { texture: this.paper.picture, view: this.paper.pictureView }, picture, this.dirty);
+    // 選択ペンの線は、選んでいるレイヤーに描いているように見せない
+    const input = this.style?.select ? { ...picture, active: null, editMask: false } : picture;
+    this.compositor.compose(encoder, { texture: this.paper.picture, view: this.paper.pictureView }, input, this.dirty);
     this.dirty = null;
   }
 

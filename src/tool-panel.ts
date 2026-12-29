@@ -8,14 +8,14 @@ import { element } from './ui';
 
 /** 道具ごとに見せる設定。id は index.html のもの */
 const FIELDS: Record<string, ToolName[]> = {
-  'brush-options': ['brush'],
+  'brush-options': ['brush', 'selectPen'],
   'region-params': ['fill', 'wand'],
-  'select-settings': ['wand', 'lasso', 'rect'],
+  'select-settings': ['wand', 'lasso', 'rect', 'selectPen'],
   'move-settings': ['move'],
 };
 
 const NAMES: Partial<Record<ToolName, string>> = {
-  brush: 'ブラシ', fill: '塗りつぶし', wand: '自動選択', lasso: '投げ縄', rect: '長方形で選ぶ', move: '移動と変形',
+  brush: 'ブラシ', fill: '塗りつぶし', wand: '自動選択', lasso: '投げ縄', rect: '長方形で選ぶ', selectPen: '選択ペン', move: '移動と変形',
 };
 
 /** ブラシ以外の道具の一覧と、その設定 */
@@ -23,6 +23,8 @@ export class ToolPanel {
   /** 起動したときは、いつもブラシから始める */
   tool: ToolName = 'brush';
   private mode: SelectMode = 'new';
+  /** 選択ペンは、塗るたびに足していく */
+  private penMode: SelectMode = 'add';
   private readonly list = element('tool-list');
   private readonly modes = element('select-modes');
   private readonly syncParams: (values: ParamValues) => void;
@@ -35,7 +37,9 @@ export class ToolPanel {
     this.modes.addEventListener('click', (e) => {
       const button = (e.target as Element).closest<HTMLElement>('button');
       if (!button) return;
-      this.mode = button.dataset.mode as SelectMode;
+      const mode = button.dataset.mode as SelectMode;
+      if (this.tool === 'selectPen') this.penMode = mode;
+      else this.mode = mode;
       this.render();
     });
     this.syncParams = buildParamFields(element('region-params'), REGION_PARAMS, (key, value) => {
@@ -55,8 +59,8 @@ export class ToolPanel {
   }
 
   /** キーを押しながらなら、選んでいるボタンより優先する */
-  selectMode({ shift, alt }: PointerInfo): SelectMode {
-    return shift ? 'add' : alt ? 'subtract' : this.mode;
+  selectMode({ shift, alt, eraserEnd }: PointerInfo): SelectMode {
+    return shift ? 'add' : alt || eraserEnd ? 'subtract' : this.tool === 'selectPen' ? this.penMode : this.mode;
   }
 
   render(): void {
@@ -68,7 +72,11 @@ export class ToolPanel {
       }
     };
     press(this.list, 'tool', this.tool);
-    press(this.modes, 'mode', this.mode);
+    const pen = this.tool === 'selectPen';
+    press(this.modes, 'mode', pen ? this.penMode : this.mode);
+    this.modes.classList.toggle('three', !pen);
+    this.modes.querySelector<HTMLElement>('[data-mode=new]')!.hidden = pen;
+    for (const id of ['redraw', 'taper-fields']) element(id).hidden = pen;
     this.syncParams(paramValues(REGION_PARAMS, this.settings.region));
   }
 

@@ -136,7 +136,7 @@ export class Autosave {
         renderer.readShrunkPicture(structure, Math.ceil(Math.max(width, height) / THUMBNAIL_SIZE)),
         next && read(next),
       ]);
-      const ora = await writeOra(structure, picture, new Map(surfaces.map((s) => [s, images.get(s)!.image])));
+      const ora = await writeOra(structure, { width, height }, new Map(surfaces.map((s) => [s, images.get(s)!.image])));
       this.held ||= await holdBackup(this.id);
       // 待っている間に、保存したり別の絵を開いたりしたかもしれない
       if (this.stopped || host.document() !== picture || !picture.modified) return;

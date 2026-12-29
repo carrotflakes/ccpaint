@@ -524,6 +524,28 @@ const tests = {
     await page.waitForTimeout(500);
     await touch('touchEnd', []);
     assert.equal(await lines(), 2, '1 本、3 本、動かしたとき、長く置いたときは戻さない');
+
+    // 処理が遅れて届いても、実際に触れた時刻で判定する
+    const late = (events) => page.evaluate((list) => {
+      const canvas = document.getElementById('canvas');
+      const now = performance.now();
+      for (const [type, pointerType, pointerId, ago] of list) {
+        const event = new PointerEvent(type, { pointerType, pointerId, clientX: 300 + pointerId * 60, clientY: 500, bubbles: true });
+        Object.defineProperty(event, 'timeStamp', { value: now - ago });
+        canvas.dispatchEvent(event);
+        const until = performance.now() + 150;
+        while (performance.now() < until); // 1 つの処理に 150ms かかる
+      }
+    }, events).then(app.settle);
+    const tapAt = (ago) => [
+      ['pointerdown', 'touch', 11, ago], ['pointerdown', 'touch', 12, ago - 10],
+      ['pointerup', 'touch', 11, ago - 80], ['pointerup', 'touch', 12, ago - 90],
+    ];
+    await late([['pointermove', 'pen', 10, 1200], ...Array(4).fill(['pointermove', 'mouse', 1, 1190]), ...tapAt(1100)]);
+    assert.equal(await lines(), 2, 'ペンの直後に触れた手は、遅れて届いても無視する');
+    await page.waitForTimeout(600);
+    await late(tapAt(100));
+    assert.equal(await lines(), 1, '処理が遅れても、すばやくたたいたと分かる');
     await app.done();
   },
 
@@ -768,7 +790,7 @@ const tests = {
     const { page } = app;
     await app.stroke(line(200, 1));
     const plain = await app.pixels();
-    await app.click('layerLock');
+    await app.click('layerAlphaLock');
     await app.color('#000000');
     await app.stroke(column(400), { release: false });
     const live = await app.pixels();
@@ -789,6 +811,197 @@ const tests = {
     await app.stroke(column(400));
     assert.match(await page.textContent('#notice'), /保護しているので消せません/);
     same(await app.pixels(), filled, '消えない');
+    await app.done();
+  },
+
+  async 編集ロックで守る() {
+    const app = await open({ ...BLACK, ...BAND });
+    const { page } = app;
+    await app.stroke(line(200, 1));
+    await app.click('layerAdd');
+    await app.select('レイヤー 1');
+    await app.click('layerGroup'); // グループ 1 > レイヤー 1
+    await app.select('グループ 1');
+    await app.click('layerLock');
+    const before = await app.pixels();
+    const refused = async (what, act) => {
+      await page.evaluate(() => { document.getElementById('notice').textContent = ''; });
+      await act();
+      await app.settle();
+      assert.match(await page.textContent('#notice'), /ロックしたレイヤー/, what);
+      same(await app.pixels(), before, what);
+    };
+    await refused('グループの削除', () => app.click('layerDelete'));
+    await refused('グループの結合', () => app.click('layerMerge'));
+    await app.select('レイヤー 1');
+    await refused('描く', () => app.stroke(line(400, 1)));
+    await refused('消す', async () => { await app.press('e'); await app.stroke(line(200, 1)); });
+    await refused('塗りつぶし', async () => { await app.press('g'); await app.stroke([[400, 500, 1]]); });
+    await refused('動かす', async () => { await app.press('v'); await app.drag([400, 200], [400, 300]); });
+    await refused('反転', () => app.click('flipUpright'));
+    await refused('フィルタ', () => app.filter('color'));
+    await refused('削除', () => app.click('layerDelete'));
+    await refused('中身を消す', () => app.layerMenu('#layerClear'));
+    await refused('マスクを作る', () => app.layerMenu('#maskAdd'));
+    assert.deepEqual(await app.layerNames(), ['レイヤー 2', 'グループ 1', 'レイヤー 1']);
+
+    // 見せ方は変えられる。足したレイヤーは、描けるようにグループの外に出る
+    await app.slide('layerOpacity', 50);
+    near((await app.pixels()).dark(400, 200), 0.5, 0.01, '不透明度');
+    await app.press('Control+z', 'b');
+    await app.click('layerAdd');
+    assert.equal(await app.depth('レイヤー 3'), '0');
+    await app.stroke(line(500, 1));
+    near((await app.pixels('edit-lock')).dark(400, 500), 1, 0.01, '足したレイヤーには描ける');
+    if (shots) await page.screenshot({ path: `${shots}/edit-lock-ui.png` });
+    // 写しはロックされない
+    await app.select('グループ 1');
+    await app.click('layerCopy', 'layerDelete');
+    assert.deepEqual(await app.layerNames(), ['レイヤー 2', 'レイヤー 3', 'グループ 1', 'レイヤー 1']);
+    await app.select('グループ 1');
+    await app.click('layerLock');
+    await app.select('レイヤー 1');
+    await app.stroke(line(350, 1));
+    near((await app.pixels()).dark(400, 350), 1, 0.01, '外せばまた描ける');
+
+    // 調整レイヤーは、設定を変えられない
+    await app.layerMenu('[data-adjust=color]');
+    await app.click('layerLock');
+    assert.equal(await page.$eval('#adjust-params', (n) => n.inert), true);
+    await app.done();
+  },
+
+  async 選択ペンで塗った所を選ぶ() {
+    const app = await open({ ...BLACK, penSize: 10, minSize: 100, smoothing: 0, brushes: {
+      pen: { size: 10, minSize: 100, smoothing: 0 }, 'select/pen': { size: 100, minSize: 100, smoothing: 0 },
+    } });
+    const { page } = app;
+    await app.stroke(line(600, 1));
+    const plain = await app.pixels();
+    await app.press('q');
+    assert.equal(await page.textContent('#size-value'), '100px', '太さは描くときと別');
+    // 塗っている途中は、絵を変えずに色を重ねて見せる
+    await app.stroke(line(200, 1), { release: false });
+    const [[r, g, b]] = await app.colors([[400, 200]]);
+    assert.ok(b > r + 80 && g > r, `足す色 ${[r, g, b]}`);
+    if (shots) await page.screenshot({ path: `${shots}/select-pen-ui.png` });
+    await app.release(700, 200);
+    assert.equal(await page.isVisible('#selection-bar'), true);
+    // 続けて塗ると足され、Alt を押しながらだと削られる。待たずに続けて描いても抜けない
+    await app.stroke(line(400, 1), { wait: false });
+    await app.stroke(column(600), { modifiers: ALT, release: false });
+    const [red] = await app.colors([[600, 300]]);
+    assert.ok(red[0] > red[2] + 80, `削る色 ${red}`);
+    await app.release(600, 600);
+    await app.click('fillSelection');
+    await app.press('Control+d');
+    const p = await app.pixels('select-pen');
+    near(p.width(300, 100, 300), 100, 1, '1 本目');
+    near(p.width(300, 300, 500), 100, 1, '2 本目');
+    near(p.width(600, 100, 500), 0, 0.5, '削った所');
+    near(p.width(300, 550, 650), 10, 0.5, '選択ペンの線は絵に残らない');
+    await app.press('Control+z', 'Control+z', 'Control+z', 'Control+z', 'Control+z');
+    assert.equal(await page.isVisible('#selection-bar'), false, '1 本ずつ元に戻せる');
+    same(await app.pixels(), plain, '元に戻すと、描いた絵だけが残る');
+
+    // 描き直しには、選択ペンのブラシを使わない
+    await app.press('r');
+    near((await app.pixels()).width(300, 550, 650), 10, 0.5);
+    // ざらついたブラシも選べる。色を混ぜるブラシは出さない
+    await page.click('#brush-current');
+    assert.equal(await page.locator('#brushes [data-brush=mix]').count(), 0);
+    await page.click('#brushes [data-brush=pencil]');
+    await app.settle();
+    await app.press('b');
+    assert.match(await page.textContent('#brush-current'), /ペン/, '描くブラシは変わらない');
+    await app.done();
+  },
+
+  async キャンバスサイズを変える() {
+    const app = await open({ ...BLACK, ...BAND });
+    const { page } = app;
+    await fakeDisk(page);
+    await app.stroke(line(200, 1)); // x は 50〜750
+    await app.layerMenu('#maskAdd');
+    await app.click('layerAdd');
+    await app.stroke(column(200));
+    const before = await app.pixels();
+    const size = () => page.textContent('#paper-size');
+
+    // 右下の角を内側へ動かして切り取る。絵は画面の同じ所に残る
+    await app.menu('#resize');
+    await app.stroke(line(300, 1)); // 開いている間は描けない(枠が動く)
+    await page.click('#resizeCancel');
+    same(await app.pixels(), before, 'やめると何も変わらない');
+    await app.menu('#resize');
+    if (shots) await page.screenshot({ path: `${shots}/resize-open.png` });
+    await app.press('0', '1');
+    await app.drag([797, 697], [600, 500]);
+    assert.deepEqual([await page.inputValue('#resize-width'), await page.inputValue('#resize-height')], ['603', '503']);
+    if (shots) await page.screenshot({ path: `${shots}/resize-ui.png` });
+    await page.fill('#resize-width', '600'); // 両側から縮むので、左が 2 だけずれる(端数は切り上げ)
+    await page.keyboard.press('Enter');
+    await app.settle();
+    assert.equal(await size(), '600 × 503');
+    const cut = await app.pixels('resized');
+    near(cut.dark(400, 200), 1, 0.01, '残した所は動かない');
+    near(cut.dark(200, 400), 1, 0.01);
+    near(cut.dark(650, 200), before.dark(-1, 0) || 0.76, 0.02, '切り取った所は紙の外');
+    near(cut.dark(400, 600), 0.76, 0.02);
+    // ここからは紙を中央に映して比べる
+    const centered = async (name) => {
+      await app.press('0', '1');
+      return app.pixels(name);
+    };
+    const small = await centered();
+
+    // 広げると、余白が付く。切り取った絵は戻らない
+    await app.menu('#resize');
+    await page.fill('#resize-width', '760');
+    await page.click('#resizeApply');
+    await app.settle();
+    const wide = await centered('resized-wide'); // 元の (x, y) が (x + 98, y + 98) に映る
+    near(wide.dark(738, 298), 0, 0.01, '余白は白い');
+    near(wide.dark(498, 298), 1, 0.01);
+    near(wide.dark(790, 298), 0.76, 0.02, '紙の外');
+    // 広げた所にも描ける。マスクは端の見せ方のまま広がる
+    await app.select('レイヤー 1');
+    await app.stroke(line(498, 1));
+    const drawn = await centered();
+    near(drawn.dark(738, 498), 1, 0.01, '広げた所に描ける');
+
+    // 保存できて、履歴は紙の大きさごと戻る
+    await app.press('Control+s');
+    await page.waitForFunction(() => document.getElementById('notice').textContent.includes('に保存しました'));
+    await app.press('Control+z', 'Control+z');
+    assert.equal(await size(), '600 × 503');
+    same(await centered(), small, '1 つ戻す');
+    await app.press('Control+z');
+    assert.equal(await size(), '800 × 700');
+    same(await centered(), before, '切り取る前に戻す');
+    await app.press('Control+z');
+    near((await app.pixels()).dark(200, 400), 0, 0.01, 'さらに前の線も戻せる');
+    await app.press('Control+y', 'Control+y', 'Control+y', 'Control+y');
+    same(await centered(), drawn, '全部やり直す');
+
+    // 選択範囲に合わせて切り取る
+    await app.press('Control+z', 'Control+z', 'Control+z', '0', '1', 'm');
+    await app.stroke([[100, 100, 1], [300, 300, 1]]);
+    await app.menu('#resize');
+    await page.click('#resizeToSelection');
+    await page.click('#resizeApply');
+    await app.settle();
+    assert.equal(await size(), '200 × 200');
+    assert.equal(await page.isVisible('#selection-bar'), false);
+    const square = await centered(); // 元の (x, y) が (x + 200, y + 150) に映る
+    near(square.dark(400, 350), 1, 0.01);
+    near(square.dark(320, 270), 0, 0.01);
+    near(square.dark(280, 350), 0.76, 0.02);
+
+    await page.evaluate(() => { window.openName = '名称未設定.ora'; });
+    page.once('dialog', (d) => d.accept());
+    await app.press('Control+o');
+    await page.waitForFunction(() => document.getElementById('paper-size').textContent === '760 × 503');
     await app.done();
   },
 
@@ -900,7 +1113,7 @@ const tests = {
     await app.color('#4696dc');
     await app.stroke(column(400));
     await page.selectOption('#layerMode', 'multiply');
-    await app.click('layerLock');
+    await app.click('layerAlphaLock', 'layerLock');
     await app.select('レイヤー 1');
     await app.click('layerGroup');
     await app.select('グループ 1');
@@ -915,7 +1128,7 @@ const tests = {
     const before = await app.pixels('nested');
     const names = await app.layerNames();
     const state = () => page.$$eval('#layers li', (rows) => rows.map((r) => `${r.style.cssText} ${r.className} ${r.textContent}`
-      + ` ${r.querySelectorAll('.clip-mark, .mask, .locked, .adjust-mark').length}`));
+      + ` ${r.querySelectorAll('.clip-mark, .mask, .adjust-mark, li > svg').length}`));
     await page.click('#layers .fold');
     const rows = await state();
     const save = async () => {

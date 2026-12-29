@@ -10,7 +10,7 @@ const ACTIONS = [
   'selectAll', 'deselect', 'invertSelection', 'fillSelection', 'clearSelection',
 ] as const;
 
-const TOOL_KEYS: Record<string, ToolName> = { g: 'fill', w: 'wand', l: 'lasso', m: 'rect', v: 'move' };
+const TOOL_KEYS: Record<string, ToolName> = { g: 'fill', w: 'wand', l: 'lasso', m: 'rect', q: 'selectPen', v: 'move' };
 
 export interface Actions extends Record<(typeof ACTIONS)[number], () => void> {
   useTool(tool: ToolName): void;
@@ -48,7 +48,7 @@ export class Ui {
     element('pick').addEventListener('click', () => actions.togglePick());
     const menu = element('menu');
     const popups = [menu, element('view-menu'), element('color-popover'), element('brush-popover'), element('layer-menu')];
-    for (const panel of [...this.panels, ...popups, element('selection-bar'), element('adjust-panel')]) {
+    for (const panel of [...this.panels, ...popups, element('selection-bar'), element('adjust-panel'), element('resize-panel')]) {
       // 操作後にフォーカスが残ると、次のキー操作がスライダーに効いてしまう
       panel.addEventListener('change', () => blur());
       panel.addEventListener('click', (e) => {

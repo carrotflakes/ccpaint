@@ -2,7 +2,7 @@ import { BrushSampler } from './brush-sample';
 import type { Brush, BrushDefaults, Color } from './extension/api';
 import type { ExtensionRegistry, LoadedBrush } from './extension/registry';
 import { buildParamFields } from './param-fields';
-import { brushSettings, type BrushSettings, type ParamValues, type Settings } from './settings';
+import { brushSettings, selectorKey, type BrushSettings, type ParamValues, type Settings } from './settings';
 import { element } from './ui';
 
 const MAX_SIZE = 200;
@@ -38,6 +38,8 @@ export class BrushPanel {
     private readonly registry: ExtensionRegistry,
     /** 塗りつぶしなどほかの道具ではなく、ブラシを使っているか */
     private readonly inUse: () => boolean,
+    /** 選択ペンを使っているか。その間は、選択ペンに使うブラシを選ばせる */
+    private readonly selecting: () => boolean,
     /** ブラシを選んだときと、設定を変えたときに呼ぶ */
     private readonly onSelect: () => void,
     private readonly onChange: () => void,
@@ -48,7 +50,7 @@ export class BrushPanel {
     this.shownItem = { button, name, sample, brush: null, drawn: '' };
     this.list.addEventListener('click', (e) => {
       const button = (e.target as Element).closest<HTMLElement>('button');
-      if (button) this.select(button.dataset.brush!);
+      if (button) this.choose(button.dataset.brush!);
     });
     // 細い側を細かく選べるよう対数目盛にする
     this.size.addEventListener('input', () => this.setSize(Math.pow(MAX_SIZE, Number(this.size.value) / 1000)));
@@ -59,7 +61,7 @@ export class BrushPanel {
     element('brushReset').addEventListener('click', () => {
       const { current } = this;
       if (!current) return;
-      delete settings.brushes[current.id];
+      delete settings.brushes[this.key(current)];
       this.changed();
     });
     const details = element<HTMLDetailsElement>('brush-details');
@@ -73,15 +75,37 @@ export class BrushPanel {
 
   /** 使っているブラシ。選んでいた拡張が消えたり壊れたりしていれば、一覧の先頭で代える */
   get current(): LoadedBrush | undefined {
+    if (this.selecting()) {
+      const all = this.ofKind('select');
+      return all.find(({ id }) => id === this.settings.selector) ?? all[0];
+    }
+    return this.drawing;
+  }
+
+  /** 選択ペンを使っている間も変わらない、描くためのブラシ */
+  get drawing(): LoadedBrush | undefined {
     return this.registry.brush(this.settings.brush) ?? this.registry.brushes[0];
   }
 
   get currentSettings(): BrushSettings | undefined {
     const { current } = this;
-    return current && brushSettings(this.settings, current.id, current.brush);
+    return current && brushSettings(this.settings, current.id, current.brush, this.selecting());
   }
 
-  select(id: string): void {
+  private key({ id }: LoadedBrush): string {
+    return this.selecting() ? selectorKey(id) : id;
+  }
+
+  private choose(id: string): void {
+    if (!this.selecting()) {
+      this.select(id);
+      return;
+    }
+    this.settings.selector = id;
+    this.changed();
+  }
+
+  private select(id: string): void {
     const loaded = this.registry.brush(id);
     if (!loaded) return;
     this.settings.brush = id;
@@ -92,7 +116,7 @@ export class BrushPanel {
 
   /** 最後に使った、描く・消すブラシに持ち替える。その拡張がなくなっていれば、同じ種類の先頭にする */
   useKind(kind: 'ink' | 'eraser'): void {
-    const loaded = this.registry.brush(this.settings[kind]) ?? this.ofKind(kind === 'eraser')[0];
+    const loaded = this.registry.brush(this.settings[kind]) ?? this.ofKind(kind)[0];
     if (loaded) this.select(loaded.id);
   }
 
@@ -105,11 +129,12 @@ export class BrushPanel {
   render(): void {
     const { current, currentSettings: values } = this;
     const inUse = this.inUse();
+    const selecting = this.selecting();
     const erase = Boolean(current?.brush.erase);
     element('useInk').setAttribute('aria-pressed', String(inUse && !erase));
     element('useEraser').setAttribute('aria-pressed', String(inUse && erase));
-    this.size.disabled = !inUse;
-    this.renderList(this.ofKind(erase), current?.id);
+    this.size.disabled = !inUse && !selecting;
+    this.renderList(this.ofKind(selecting ? 'select' : erase ? 'eraser' : 'ink'), current?.id);
     if (!current || !values) return;
     this.renderItem(this.shownItem, current, SAMPLE);
 
@@ -123,17 +148,19 @@ export class BrushPanel {
     if (this.shown !== current.brush) {
       this.shown = current.brush;
       this.syncParams = buildParamFields(element('brush-params'), current.brush.params ?? {}, (key, value) => {
-        const saved = this.settings.brushes[current.id]?.params;
+        const saved = this.settings.brushes[this.key(current)]?.params;
         this.patch({ params: { ...saved, [key]: value } });
       });
     }
     this.syncParams(values.params);
-    const saved = this.settings.brushes[current.id];
+    const saved = this.settings.brushes[this.key(current)];
     element<HTMLButtonElement>('brushReset').disabled = !saved || Object.keys(saved).length === 0;
   }
 
-  private ofKind(erase: boolean): LoadedBrush[] {
-    return this.registry.brushes.filter(({ brush }) => Boolean(brush.erase) === erase);
+  private ofKind(kind: 'ink' | 'eraser' | 'select'): LoadedBrush[] {
+    return this.registry.brushes.filter(({ brush }) =>
+      // 下の色を拾うブラシは、色のない選択範囲には使えない
+      Boolean(brush.erase) === (kind === 'eraser') && !(kind === 'select' && brush.sampling));
   }
 
   private renderList(brushes: LoadedBrush[], selected: string | undefined): void {
@@ -154,7 +181,7 @@ export class BrushPanel {
   private renderItem(item: Item, loaded: LoadedBrush, color: Color): void {
     const { id, brush } = loaded;
     if (item.name.textContent !== brush.name) item.name.textContent = brush.name;
-    const { smoothing: _, ...values } = brushSettings(this.settings, id, brush);
+    const { smoothing: _, ...values } = brushSettings(this.settings, id, brush, this.selecting());
     const drawn = JSON.stringify([values, color, devicePixelRatio]);
     if (item.brush === brush && item.drawn === drawn) return;
     item.brush = brush;
@@ -180,7 +207,8 @@ export class BrushPanel {
   private patch(patch: Partial<BrushSettings>): void {
     const { current } = this;
     if (!current) return;
-    this.settings.brushes[current.id] = { ...this.settings.brushes[current.id], ...patch };
+    const key = this.key(current);
+    this.settings.brushes[key] = { ...this.settings.brushes[key], ...patch };
     this.changed();
   }
 

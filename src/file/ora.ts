@@ -19,7 +19,9 @@ const PAPER_ATTRIBUTE = 'ccpaint-paper';
  * クリッピングとマスクは外れて見え、調整レイヤーは空のレイヤーに見える。
  */
 const CLIP = 'ccpaint-clip';
-const LOCK = 'ccpaint-lock';
+/** 透明部分の保護 */
+const ALPHA_LOCK = 'ccpaint-lock';
+const LOCK = 'ccpaint-edit-lock';
 const MASK = 'ccpaint-mask';
 const FILTER = 'ccpaint-filter';
 const PARAMS = 'ccpaint-params';
@@ -48,6 +50,7 @@ export async function writeOra(
       'composite-op': BLEND_MODES[node.mode === 'through' ? 'normal' : node.mode].op,
       ...(node.id === structure.active ? { selected: 'true' } : {}),
       ...(node.clip ? { [CLIP]: 'true' } : {}),
+      ...(node.locked ? { [LOCK]: 'true' } : {}),
       ...(node.mask ? maskAttributes(saved.get(node.mask)!) : {}),
     };
     if (node.kind === 'group') {
@@ -58,7 +61,7 @@ export async function writeOra(
       return [`<layer ${list({ ...attributes, src: EMPTY, x: 0, y: 0, [FILTER]: node.filter, [PARAMS]: JSON.stringify(node.params) })}/>`];
     }
     const { name: src, x, y } = saved.get(node.surface)!;
-    return [`<layer ${list({ ...attributes, src, x, y, ...(node.locked ? { [LOCK]: 'true' } : {}) })}/>`];
+    return [`<layer ${list({ ...attributes, src, x, y, ...(node.alphaLocked ? { [ALPHA_LOCK]: 'true' } : {}) })}/>`];
   });
   const paper = `<layer ${list({
     name: '用紙',
@@ -156,6 +159,7 @@ export async function readOra(file: Bytes): Promise<LoadedOra> {
         visible,
         mode,
         clip: node.getAttribute(CLIP) === 'true',
+        locked: node.getAttribute(LOCK) === 'true',
         mask: mask && place(renderer, mask, Number(node.getAttribute(`${MASK}-x`)), Number(node.getAttribute(`${MASK}-y`))),
       });
       const add = (build: Builder) => builders.unshift((renderer) => {
@@ -176,8 +180,8 @@ export async function readOra(file: Bytes): Promise<LoadedOra> {
         add((renderer) => ({ ...common(renderer), kind: 'adjust', filter, params }));
       } else {
         const bitmap = await readImage(node.getAttribute('src'), name);
-        const locked = node.getAttribute(LOCK) === 'true';
-        add((renderer) => ({ ...common(renderer), kind: 'layer', surface: place(renderer, bitmap, x, y), locked }));
+        const alphaLocked = node.getAttribute(ALPHA_LOCK) === 'true';
+        add((renderer) => ({ ...common(renderer), kind: 'layer', surface: place(renderer, bitmap, x, y), alphaLocked }));
       }
     }
     return builders;

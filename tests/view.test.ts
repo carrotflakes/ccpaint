@@ -44,6 +44,17 @@ describe('View', () => {
     expect(Math.abs(drift.y - pivot.y)).toBeLessThan(1);
   });
 
+  it('紙の左上が変わっても、絵を同じ所に映す', () => {
+    const view = new View();
+    view.transformAt({ x: 100, y: 50 }, 1.7, 0.6);
+    view.flipAt({ x: 300, y: 200 });
+    const before = view.toScreen({ x: 130, y: 90 });
+    view.shiftOrigin({ x: -40, y: 25 });
+    const after = view.toScreen({ x: 170, y: 65 });
+    expect(after.x).toBeCloseTo(before.x);
+    expect(after.y).toBeCloseTo(before.y);
+  });
+
   it('全体表示で紙が範囲の中央に収まる', () => {
     const view = new View();
     view.transformAt({ x: 5, y: 5 }, 4, 1);

@@ -15,6 +15,8 @@ interface NodeBase {
   readonly clip: boolean;
   /** アルファの分だけ見せる。色は使わない。null なら全体を見せる */
   readonly mask: Surface | null;
+  /** 編集ロック。絵とマスクを変えさせない。グループなら中のものもすべて守る */
+  readonly locked: boolean;
 }
 
 /** 描けるレイヤー */
@@ -23,7 +25,7 @@ export interface Layer extends NodeBase {
   readonly surface: Surface;
   readonly mode: BlendMode;
   /** 透明な所を保護する。描いても、濃さは変わらず色だけが変わる */
-  readonly locked: boolean;
+  readonly alphaLocked: boolean;
 }
 
 export interface Group extends NodeBase {
@@ -56,7 +58,7 @@ export function newId(): NodeId {
 export function createLayer(surface: Surface, name: string, more: Partial<Layer> = {}): Layer {
   return {
     kind: 'layer', id: newId(), name, surface,
-    opacity: 1, visible: true, mode: 'normal', clip: false, mask: null, locked: false, ...more,
+    opacity: 1, visible: true, mode: 'normal', clip: false, mask: null, locked: false, alphaLocked: false, ...more,
   };
 }
 
@@ -85,6 +87,12 @@ export function pathTo(nodes: LayerNodes, id: NodeId): LayerNode[] {
     if (path.length > 0) return [node, ...path];
   }
   return [];
+}
+
+/** 編集ロックで守られているか。whole なら、中にロックしたものがあるグループも含む */
+export function isLocked(nodes: LayerNodes, id: NodeId, whole = false): boolean {
+  const path = pathTo(nodes, id);
+  return path.some((n) => n.locked) || (whole && [...walk(path.slice(-1))].some((n) => n.locked));
 }
 
 /** 本人のいる並びと、その中での位置 */

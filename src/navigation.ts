@@ -32,6 +32,7 @@ export class Navigation {
   private pinch: { a: number; b: number; from: [Point, Point]; start: View; turned: boolean } | null = null;
   /** たたいたかもしれない指。最初の 1 本が付いたときから数える */
   private tap: { time: number; from: Map<number, Point>; start: View } | null = null;
+  /** 時刻はすべて、処理した時ではなく操作した時で比べる。混んでいて処理が遅れても、判定が変わらない */
   private lastPen = -Infinity;
 
   constructor(private readonly host: NavigationHost, private readonly setCursor: (cursor: string | null) => void) {
@@ -40,7 +41,7 @@ export class Navigation {
     canvas.addEventListener('pointermove', (e) => this.onMove(e));
     canvas.addEventListener('pointerup', (e) => {
       this.onUp(e);
-      this.finishTap();
+      this.finishTap(e.timeStamp);
     });
     canvas.addEventListener('pointercancel', (e) => {
       if (e.pointerType === 'touch') this.tap = null;
@@ -77,7 +78,7 @@ export class Navigation {
       this.touchDown(e);
       return;
     }
-    if (e.pointerType === 'pen') this.lastPen = performance.now();
+    if (e.pointerType === 'pen') this.lastPen = e.timeStamp;
     if (this.host.isBusy() || this.drag) return;
     const mode = e.button === 1 ? 'pan' : e.button === 0 ? this.mode : null;
     if (!mode) return;
@@ -89,7 +90,7 @@ export class Navigation {
   }
 
   private onMove(e: PointerEvent): void {
-    if (e.pointerType === 'pen') this.lastPen = performance.now();
+    if (e.pointerType === 'pen') this.lastPen = e.timeStamp;
     if (e.pointerType === 'touch') {
       this.touchMove(e);
       return;
@@ -113,6 +114,7 @@ export class Navigation {
   }
 
   private onUp(e: PointerEvent): void {
+    if (e.pointerType === 'pen') this.lastPen = e.timeStamp;
     this.touches.delete(e.pointerId);
     if (this.pinch && (e.pointerId === this.pinch.a || e.pointerId === this.pinch.b)) this.pinch = null;
     if (this.drag?.pointerId !== e.pointerId) return;
@@ -122,9 +124,9 @@ export class Navigation {
   }
 
   private touchDown(e: PointerEvent): void {
-    if (performance.now() - this.lastPen < PALM_GUARD || this.host.isBusy()) return;
+    if (e.timeStamp - this.lastPen < PALM_GUARD || this.host.isBusy()) return;
     if (this.touches.size === 0) {
-      this.tap = { time: performance.now(), from: new Map(), start: new View().copy(this.host.view) };
+      this.tap = { time: e.timeStamp, from: new Map(), start: new View().copy(this.host.view) };
     }
     this.touches.set(e.pointerId, this.point(e));
     this.tap?.from.set(e.pointerId, this.point(e));
@@ -164,11 +166,11 @@ export class Navigation {
   }
 
   /** 全部の指が離れたときに、2 本でたたいたのかを調べる */
-  private finishTap(): void {
+  private finishTap(now: number): void {
     if (!this.tap || this.touches.size > 0) return;
     const { time, from, start } = this.tap;
     this.tap = null;
-    if (from.size !== 2 || performance.now() - time > TAP_TIME || this.lastPen > time) return;
+    if (from.size !== 2 || now - time > TAP_TIME || this.lastPen > time) return;
     // たたいた拍子にわずかに動いた表示を戻す
     this.host.view.copy(start);
     this.host.changed();

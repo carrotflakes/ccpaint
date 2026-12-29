@@ -64,12 +64,12 @@ export class RegionTool implements Tool {
   private async fill(x: number, y: number, values: RegionValues, color: Color): Promise<void> {
     const { host } = this;
     const document = host.document();
-    const { surface, locked } = document.target!;
+    const { surface, alphaLocked } = document.target!;
     const layerPixels = host.renderer.readSurface(surface);
     const region = await this.find(x, y, values, layerPixels);
     const layer = await layerPixels;
     const { selection } = document.structure;
-    const painted = paintRegion(layer, region, color, toLevels(values.tolerance), selection, locked);
+    const painted = paintRegion(layer, region, color, toLevels(values.tolerance), selection, alphaLocked);
     const snapshot = host.renderer.writeChanges(surface, layer, painted, region.bounds);
     if (snapshot) document.painted(surface, snapshot, null);
   }

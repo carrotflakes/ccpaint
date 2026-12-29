@@ -15,6 +15,7 @@
       <symbol id="i-wand" viewBox="0 0 24 24"><path d="m4 20 10-10M16 3v4M14 5h4M20 10v3M18.5 11.5h3M8 4v3M6.5 5.5h3" /></symbol>
       <symbol id="i-lasso" viewBox="0 0 24 24"><path stroke-dasharray="3 2.5" d="M12 4c5 0 9 2 9 5.5S17 15 12 15 3 13 3 9.5 7 4 12 4z" /><path d="M7 14c-2 2-1 4 1 4s2 2 0 3" /></symbol>
       <symbol id="i-rect" viewBox="0 0 24 24"><path stroke-dasharray="3 2.5" d="M4 6h16v12H4z" /></symbol>
+      <symbol id="i-select-pen" viewBox="0 0 24 24"><path stroke-dasharray="3 2.5" d="M14 20H7a4 4 0 0 1 0-8h2" /><path d="M10 15c.5-3 1.500-4.500 3-6l4-4 4 4-4 4c-1.500 1.500-3.500 2-7 2z" /></symbol>
       <symbol id="i-move" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" /></symbol>
       <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 6 4 11l5 5M4 11h10a5 5 0 0 1 0 10h-2" /></symbol>
       <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 6 5 5-5 5M20 11H10a5 5 0 0 0 0 10h2" /></symbol>
@@ -32,6 +33,7 @@
       <symbol id="i-adjust" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h7M15 17h5" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="12" r="2" /><circle cx="13" cy="17" r="2" /></symbol>
       <symbol id="i-clip" viewBox="0 0 24 24"><path d="M7 4v11h9M12 11l4 4-4 4M4 21h16" /></symbol>
       <symbol id="i-lock" viewBox="0 0 24 24"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3" /></symbol>
+      <symbol id="i-alpha" viewBox="0 0 24 24"><path d="M5 5h14v14H5z" /><path d="M5 5h7v7H5zM12 12h7v7h-7z" fill="currentColor" /></symbol>
       <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3" /></symbol>
       <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12c3-5 6-7 10-7s7 2 10 7c-3 5-6 7-10 7s-7-2-10-7z" /><circle cx="12" cy="12" r="3" /></symbol>
       <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 10c3 4 6 5.5 9 5.5s6-1.5 9-5.5M12 15.5V19M6.5 14 4.5 17M17.5 14l2 3" /></symbol>
@@ -47,6 +49,7 @@
         <button class="tool" data-tool="wand" title="自動選択(W): 線で囲まれた所を選ぶ" aria-label="自動選択"><svg><use href="#i-wand" /></svg></button>
         <button class="tool" data-tool="lasso" title="投げ縄(L): 囲んだ形を選ぶ" aria-label="投げ縄"><svg><use href="#i-lasso" /></svg></button>
         <button class="tool" data-tool="rect" title="長方形(M): 長方形に選ぶ" aria-label="長方形"><svg><use href="#i-rect" /></svg></button>
+        <button class="tool" data-tool="selectPen" title="選択ペン(Q): 塗った所を選ぶ。Alt を押しながら、またはペンの消しゴム側で削る" aria-label="選択ペン"><svg><use href="#i-select-pen" /></svg></button>
         <button class="tool" data-tool="move" title="移動と変形(V): 選んだ所を動かす・拡大する・回す" aria-label="移動と変形"><svg><use href="#i-move" /></svg></button>
       </div>
       <hr />
@@ -80,10 +83,10 @@
               <input id="smoothing" type="range" min="0" max="100" /></label>
             <label class="field">最小の太さ <output id="minSize-value"></output>
               <input id="minSize" type="range" min="0" max="100" /></label>
-            <label class="field">入り <output id="taperIn-value"></output>
+            <div id="taper-fields"><label class="field">入り <output id="taperIn-value"></output>
               <input id="taperIn" type="range" min="0" max="300" step="5" /></label>
             <label class="field">抜き <output id="taperOut-value"></output>
-              <input id="taperOut" type="range" min="0" max="300" step="5" /></label>
+              <input id="taperOut" type="range" min="0" max="300" step="5" /></label></div>
             <div id="brush-params"></div>
             <button id="redraw" class="wide" title="R">直前の線を今の設定で描き直す</button>
             <button id="brushReset" class="wide">このブラシを初期設定に戻す</button>
@@ -111,7 +114,8 @@
         <div id="mode-row">
           <select id="layerMode" title="合成モード" aria-label="合成モード"></select>
           <button id="layerClip" class="tool" title="下のレイヤーにクリッピング: 下に描いてある所だけに見せる" aria-label="下のレイヤーにクリッピング"><svg><use href="#i-clip" /></svg></button>
-          <button id="layerLock" class="tool" title="透明部分を保護: 描いてある所だけ色を変える" aria-label="透明部分を保護"><svg><use href="#i-lock" /></svg></button>
+          <button id="layerAlphaLock" class="tool" title="透明部分を保護: 描いてある所だけ色を変える" aria-label="透明部分を保護"><svg><use href="#i-alpha" /></svg></button>
+          <button id="layerLock" class="tool" title="編集ロック: 描く、消す、動かす、結合する、削除するのを防ぐ" aria-label="編集ロック"><svg><use href="#i-lock" /></svg></button>
         </div>
         <label class="field">不透明度 <output id="layerOpacity-value"></output>
           <input id="layerOpacity" type="range" min="0" max="100" /></label>
@@ -132,6 +136,7 @@
     <canvas id="canvas"></canvas>
     <svg id="outline" aria-hidden="true"><path /><path /></svg>
     <svg id="frame" aria-hidden="true"></svg>
+    <svg id="resize-frame" aria-hidden="true"></svg>
 
     <div id="view-bar" class="bar" role="toolbar" aria-label="表示">
       <button id="view-state" popovertarget="view-menu" title="拡大と回転"></button>
@@ -163,6 +168,7 @@
           <button id="save" title="Ctrl+S">保存</button>
           <button id="saveAs" title="Ctrl+Shift+S">別名で保存</button>
         </div>
+        <button id="resize" class="wide" title="余白を足す、または切り取る。絵の大きさは変わらない">キャンバスサイズを変える</button>
         <button id="importImage" class="wide" title="貼り付け(Ctrl+V)や、ファイルのドラッグでも読み込めます">画像をレイヤーに読み込む</button>
         <button id="exportPng" class="wide" title="Ctrl+Shift+E">PNG に書き出す</button>
         <p id="autosave-state" class="note"></p>
@@ -222,6 +228,17 @@
       <div class="row actions">
         <button id="filterCancel" title="Esc">やめる</button>
         <button id="filterApply" title="Enter">適用</button>
+      </div>
+    </aside>
+    <aside id="resize-panel" class="float" aria-labelledby="resize-name" hidden>
+      <h2 id="resize-name">キャンバスサイズ</h2>
+      <label class="field">幅(px) <input id="resize-width" type="number" min="1" step="1" required /></label>
+      <label class="field">高さ(px) <input id="resize-height" type="number" min="1" step="1" required /></label>
+      <button id="resizeToSelection" class="wide">選択範囲に合わせる</button>
+      <p class="note">枠の角と辺で広げたり切り取ったりします。枠の中をドラッグすると、枠ごと動きます。</p>
+      <div class="row actions">
+        <button id="resizeCancel" title="Esc">やめる</button>
+        <button id="resizeApply" title="Enter">決定</button>
       </div>
     </aside>
     <div id="notice" class="message" role="status" hidden></div>

@@ -7,7 +7,7 @@ import type { View } from './view';
 
 export type Picture = PaintDocument<StrokeRecord>;
 
-export type ToolName = 'brush' | 'fill' | 'wand' | 'lasso' | 'rect' | 'move' | 'pick';
+export type ToolName = 'brush' | 'fill' | 'wand' | 'lasso' | 'rect' | 'selectPen' | 'move' | 'pick';
 
 /** キャンバスの上で押してから離すまでの操作。座標は紙の px */
 export interface Tool {

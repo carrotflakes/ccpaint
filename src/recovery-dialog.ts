@@ -4,7 +4,7 @@ import { element } from './ui';
 const TIME = new Intl.DateTimeFormat('ja', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 /** 前に閉じたときに残った、保存していない絵を選ばせる。決めずに閉じたら、次に起動したときにまた尋ねる */
-export function showRecovery(backups: readonly Backup[], restore: (backup: Backup) => void): void {
+export function showRecovery(backups: readonly Backup[], restore: (backup: Backup) => void, failed: (error: unknown) => void): void {
   const dialog = element<HTMLDialogElement>('recovery-dialog');
   const list = element('recovery-list');
   list.replaceChildren(...backups.map((backup, i) => {
@@ -29,9 +29,11 @@ export function showRecovery(backups: readonly Backup[], restore: (backup: Backu
     row.append(
       button('捨てる', () => {
         if (!confirm(`「${backup.name}」の保存していない変更を捨てますか? 元に戻せません。`)) return;
-        void deleteBackup(backup.id);
-        item.remove();
-        if (list.children.length === 0) dialog.close();
+        // 消し終える前に一覧から外すと、すぐに閉じられたときに、捨てたはずの絵が次も出てくる
+        void deleteBackup(backup.id).then(() => {
+          item.remove();
+          if (list.children.length === 0) dialog.close();
+        }, failed);
       }),
       restoring,
     );

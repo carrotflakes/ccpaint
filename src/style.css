@@ -231,7 +231,7 @@ section + section { border-top: 1px solid var(--line); }
 #layers input { width: 100%; font: inherit; }
 #layers .eye, #layers .fold, .adjust-mark { display: grid; flex: none; place-items: center; width: 34px; height: 44px; padding: 0; background: none; color: inherit; }
 #layers .fold, .adjust-mark { width: 45px; }
-#layers .eye svg, #paper-row svg, #layers .locked { width: 18px; height: 18px; }
+#layers .eye svg, #paper-row svg, #layers li > svg { width: 18px; height: 18px; }
 #layers svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .adjust-mark svg { width: 22px; height: 22px; }
 /* 下のレイヤーへ折れ曲がる線 */
@@ -260,10 +260,13 @@ section + section { border-top: 1px solid var(--line); }
 #canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
 
 /* 囲んでいる途中の形。どんな色の上でも見えるよう、白の上に黒の破線を重ねる */
-#outline, #frame { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-#outline path, #frame path { fill: none; stroke: white; }
-#outline path + path, #frame path + path { stroke: #1a1a1a; stroke-dasharray: 5; }
-#frame rect, #frame circle { fill: white; stroke: #1a1a1a; stroke-width: 1.5; }
+#outline, #frame, #resize-frame { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#outline path, #frame path, #resize-frame path { fill: none; stroke: white; }
+#outline path + path, #frame path + path, #resize-frame path + path { stroke: #1a1a1a; stroke-dasharray: 5; }
+#frame rect, #frame circle, #resize-frame rect { fill: white; stroke: #1a1a1a; stroke-width: 1.5; }
+#resize-panel .field { align-items: center; }
+#resize-panel input { width: 110px; height: 36px; font: inherit; }
+[inert] { opacity: 0.4; }
 
 #view-bar { right: calc(var(--side) + 12px); bottom: 12px; }
 #view-state { min-width: 92px; background: none; font-variant-numeric: tabular-nums; }

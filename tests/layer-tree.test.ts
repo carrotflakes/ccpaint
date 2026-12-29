@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  chainsOf, changeSiblings, copyNode, createLayer, mapSurfaces, newId, pathTo, placeOf, replaceNode, surfacesOf, walk,
+  chainsOf, changeSiblings, copyNode, createLayer, isLocked, mapSurfaces, newId, pathTo, placeOf, replaceNode, surfacesOf, walk,
   type Adjustment, type Group, type LayerNode,
 } from '../src/layer-tree';
 import type { Surface } from '../src/renderer';
@@ -22,6 +22,14 @@ describe('レイヤーの木', () => {
   it('中身を先に、下から順にたどる', () => {
     expect(names(walk(nodes))).toEqual(['a', 'b', 'inner', 'outer', 'c']);
     expect([...surfacesOf(nodes)]).toEqual([a.surface, b.surface, b.mask, c.surface]);
+  });
+
+  it('編集ロックは、グループの中のものにも効く', () => {
+    const nested = [group('outer', [a, group('inner', [b], { locked: true })]), c];
+    expect(isLocked(nested, b.id)).toBe(true);
+    expect(isLocked(nested, a.id)).toBe(false);
+    expect(isLocked(nested, nested[0].id)).toBe(false);
+    expect(isLocked(nested, nested[0].id, true)).toBe(true);
   });
 
   it('本人までの道と、並びの中の位置が分かる', () => {

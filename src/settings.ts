@@ -13,7 +13,9 @@ export interface Settings {
   brush: string;
   ink: string;
   eraser: string;
-  /** ブラシごとに、初期値から変えた項目だけを持つ。拡張の初期値の変更が、触っていない項目に効く */
+  /** 選択ペンに使うブラシ。描くときとは別に選ぶ */
+  selector: string;
+  /** ブラシごと(選択ペンのときは selectorKey ごと)に、初期値から変えた項目だけを持つ。拡張の初期値の変更が、触っていない項目に効く */
   brushes: Record<string, Partial<BrushSettings>>;
   /** 塗りつぶしと自動選択で共通の設定。変えた項目だけを持つ */
   region: ParamValues;
@@ -37,6 +39,7 @@ const DEFAULTS: Settings = {
   brush: 'pen',
   ink: 'pen',
   eraser: 'eraser',
+  selector: 'pen',
   brushes: {},
   region: {},
   color: '#1a1a1f',
@@ -54,6 +57,9 @@ const DEFAULTS: Settings = {
 };
 
 const BRUSH_DEFAULTS: BrushDefaults = { size: 10, minSize: 0, smoothing: 30, taperIn: 0, taperOut: 0 };
+
+/** 選択ペンは、線を描くより太いほうが塗りやすい */
+const SELECTOR_SIZE = 40;
 
 const KEY = 'ccpaint.settings';
 
@@ -92,10 +98,18 @@ export function saveSettings(settings: Settings): void {
   localStorage.setItem(KEY, JSON.stringify(settings));
 }
 
-/** 初期値に、保存されている変更を重ねたもの */
-export function brushSettings(settings: Settings, id: string, brush: Brush): BrushSettings {
-  const saved = settings.brushes[id] ?? {};
-  return { ...BRUSH_DEFAULTS, ...brush.defaults, ...saved, params: paramValues(brush.params ?? {}, saved.params) };
+/** 選択ペンのときの設定は、描くときと混ざらないように分けて持つ */
+export function selectorKey(id: string): string {
+  return `select/${id}`;
+}
+
+/** 初期値に、保存されている変更を重ねたもの。selecting なら選択ペンのときの設定 */
+export function brushSettings(settings: Settings, id: string, brush: Brush, selecting = false): BrushSettings {
+  const saved = settings.brushes[selecting ? selectorKey(id) : id] ?? {};
+  return {
+    ...BRUSH_DEFAULTS, ...brush.defaults, ...(selecting ? { size: SELECTOR_SIZE } : {}), ...saved, 
+    params: paramValues(brush.params ?? {}, saved.params),
+  };
 }
 
 /** 保存された値のうち、今の定義に合うものだけを使う。拡張が書き換えられて項目が変わっても壊れない */

@@ -88,7 +88,7 @@ export class BrushTool implements Tool {
       device: info.device,
       unit: 1 / host.view.zoom,
       surface: target.surface,
-      lock: target.locked,
+      lock: target.alphaLocked,
     };
     this.enqueue(record, loaded, { pendingTime: info.time });
     host.stats.input(info);

@@ -4,7 +4,7 @@ import type { ExtensionRegistry } from './extension/registry';
 import { DropFinder, type Drop } from './layer-drop';
 import { LayerThumbnails } from './layer-thumbnails';
 import {
-  chainsOf, changeSiblings, copyNode, createLayer, newId, pathTo, placeOf, replaceNode, walk,
+  chainsOf, changeSiblings, copyNode, createLayer, isLocked, newId, pathTo, placeOf, replaceNode, walk,
   type Chain, type Group, type LayerNode, type LayerNodes, type NodeId,
 } from './layer-tree';
 import type { Renderer, Surface } from './renderer';
@@ -65,11 +65,14 @@ export class LayerPanel {
     this.bind('layerClear', () => this.clear());
     this.bind('layerUngroup', () => this.ungroup());
     this.bind('maskAdd', () => this.addMask());
-    this.bind('maskDelete', () => this.document.apply({ ...this.withActive({ mask: null }), editMask: false }));
+    this.bind('maskDelete', () => {
+      if (this.mayChange()) this.document.apply({ ...this.withActive({ mask: null }), editMask: false });
+    });
     this.bind('layerClip', () => this.document.apply(this.withActive({ clip: !this.document.active.clip })));
-    this.bind('layerLock', () => {
+    this.bind('layerLock', () => this.document.apply(this.withActive({ locked: !this.document.active.locked })));
+    this.bind('layerAlphaLock', () => {
       const { active } = this.document;
-      if (active.kind === 'layer') this.document.apply(this.withActive({ locked: !active.locked }));
+      if (active.kind === 'layer') this.document.apply(this.withActive({ alphaLocked: !active.alphaLocked }));
     });
     this.adjustments.addEventListener('click', (e) => {
       const button = (e.target as Element).closest<HTMLElement>('button');
@@ -139,8 +142,9 @@ export class LayerPanel {
     const press = (button: string, on: boolean) => element(button).setAttribute('aria-pressed', String(on));
     press('layerClip', active.clip);
     disable('layerClip', !active.clip && !canClip(siblings, index));
-    press('layerLock', active.kind === 'layer' && active.locked);
-    disable('layerLock', active.kind !== 'layer');
+    press('layerLock', active.locked);
+    press('layerAlphaLock', active.kind === 'layer' && active.alphaLocked);
+    disable('layerAlphaLock', active.kind !== 'layer');
     disable('layerDelete', !parent && siblings.length === 1);
     const merge = element<HTMLButtonElement>('layerMerge');
     merge.title = this.mergeName();
@@ -261,11 +265,8 @@ export class LayerPanel {
       label.append(note);
     }
     row.append(label);
-    if (node.kind === 'layer' && node.locked) {
-      const lock = icon('lock');
-      lock.classList.add('locked');
-      row.append(lock);
-    }
+    if (node.kind === 'layer' && node.alphaLocked) row.append(icon('alpha'));
+    if (node.locked) row.append(icon('lock'));
     return row;
   }
 
@@ -287,7 +288,7 @@ export class LayerPanel {
 
   // --- 構成を変える ---
 
-  private withNode(id: NodeId, patch: Partial<Omit<LayerNode, 'kind'>> & { locked?: boolean }): Structure {
+  private withNode(id: NodeId, patch: Partial<Omit<LayerNode, 'kind'>> & { alphaLocked?: boolean }): Structure {
     return { ...this.structure, layers: replaceNode(this.nodes, id, { ...this.find(id), ...patch } as LayerNode) };
   }
 
@@ -301,18 +302,29 @@ export class LayerPanel {
     return `${kind} ${Math.max(0, ...numbers) + 1}`;
   }
 
-  /** 選んでいるレイヤーのすぐ上に入れて選ぶ。開いているグループを選んでいれば、その中の一番上に入れる */
+  /** 選んでいるものの絵やマスクを変えてよいか。ロックしていれば断る。whole なら、中のものも調べる */
+  private mayChange(whole = false): boolean {
+    if (!isLocked(this.nodes, this.document.active.id, whole)) return true;
+    this.host.notify('ロックしたレイヤーは変えられません');
+    return false;
+  }
+
   /** 選んでいるレイヤーの上に、読み込んだ画像を足す。全体を動かせるよう、選択範囲は外す */
   addImage(surface: Surface, name: string): void {
     this.insert(createLayer(surface, name), { selection: null });
   }
 
+  /**
+   * 選んでいるレイヤーのすぐ上に入れて選ぶ。開いているグループを選んでいれば、その中の一番上に入れる。
+   * ロックしたグループの中に入れると描けないので、その外に出す。
+   */
   private insert(node: LayerNode, more: Partial<Structure> = {}): void {
     const { active } = this.document;
-    if (active.kind === 'group' && !this.folded.has(active.id)) {
+    const closed = pathTo(this.nodes, active.id).find((n) => n.kind === 'group' && n.locked);
+    if (active.kind === 'group' && !closed && !this.folded.has(active.id)) {
       this.place(node, active.id, active.children.length, more);
     } else {
-      const { parent, index } = placeOf(this.nodes, active.id);
+      const { parent, index } = placeOf(this.nodes, (closed ?? active).id);
       this.place(node, parent?.id ?? null, index + 1, more);
     }
   }
@@ -327,7 +339,7 @@ export class LayerPanel {
     if (!loaded) return;
     this.insert({
       kind: 'adjust', id: newId(), name: loaded.filter.name, opacity: 1, visible: true, mode: 'normal',
-      clip: false, mask: null, filter, params: paramValues(loaded.filter.params ?? {}),
+      clip: false, mask: null, locked: false, filter, params: paramValues(loaded.filter.params ?? {}),
     });
   }
 
@@ -339,7 +351,7 @@ export class LayerPanel {
     const members = chain && !active.clip ? [chain.base, ...chain.clips] : [{ ...active, clip: false }];
     const group: Group = {
       kind: 'group', id: newId(), name: this.freshName('グループ'), opacity: 1, visible: true, mode: 'through',
-      clip: active.clip, mask: null, children: members,
+      clip: active.clip, mask: null, locked: false, children: members,
     };
     const ids = new Set(members.map((n) => n.id));
     const layers = changeSiblings(this.nodes, parent?.id ?? null, (all) =>
@@ -350,12 +362,13 @@ export class LayerPanel {
   private ungroup(): void {
     const { active } = this.document;
     if (active.kind !== 'group') return;
-    // グループの表示と濃さは、中のレイヤーに引き継ぐ
+    // グループの表示と濃さとロックは、中のレイヤーに引き継ぐ
     const children = active.children.map((node) => ({
       ...node,
       visible: node.visible && active.visible,
       opacity: node.opacity * active.opacity,
       clip: node.clip || active.clip,
+      locked: node.locked || active.locked,
     }));
     const { siblings, index, parent } = placeOf(this.nodes, active.id);
     const next = children.at(-1) ?? siblings[index - 1] ?? siblings[index + 1] ?? parent!;
@@ -372,21 +385,22 @@ export class LayerPanel {
     const copy = copyNode(active, (s) => (masks.has(s) ? renderer.copySurface(s) : renderer.copySelected(s)));
     const chain = chainsOf(siblings).find(({ base }) => base.id === active.id);
     const above = index + 1 + (chain?.clips.length ?? 0);
-    this.place({ ...copy, name: `${active.name} のコピー` }, parent?.id ?? null, above);
+    // 元を守りながら写しに手を入れられるよう、ロックは写さない
+    this.place({ ...copy, name: `${active.name} のコピー`, locked: false }, parent?.id ?? null, above);
   }
 
   private remove(): void {
     const { active } = this.document;
     const { siblings, index, parent } = placeOf(this.nodes, active.id);
     const next = siblings[index - 1] ?? siblings[index + 1] ?? parent;
-    if (!next) return;
+    if (!next || !this.mayChange(true)) return;
     this.document.apply({ ...this.structure, layers: replaceNode(this.nodes, active.id), active: next.id, editMask: false });
   }
 
   private clear(): void {
     const { target } = this.document;
-    if (!target) return;
-    if (target.locked) {
+    if (!target || !this.mayChange()) return;
+    if (target.alphaLocked) {
       this.host.notify('透明部分を保護しているので消せません');
       return;
     }
@@ -394,6 +408,7 @@ export class LayerPanel {
   }
 
   private addMask(): void {
+    if (!this.mayChange()) return;
     const { renderer } = this.host;
     const mask = renderer.createSurface();
     renderer.release(renderer.fillSelected(mask, [1, 1, 1]));
@@ -448,6 +463,7 @@ export class LayerPanel {
   private merged(sources: LayerNode[], parts: LayerNodes, look: LayerNode): Merge {
     const all = [...walk(sources)];
     if (all.some((n) => !n.visible)) return { reason: '非表示のレイヤーは結合できません' };
+    if (sources.some(({ id }) => isLocked(this.nodes, id, true))) return { reason: 'ロックしたレイヤーは結合できません' };
     if (look.kind === 'adjust') return { reason: '調整レイヤーには結合できません' };
     const isGroup = sources.length === 1;
     if (!isGroup && all.some((n) => n.kind === 'group')) {
@@ -458,7 +474,7 @@ export class LayerPanel {
         const { name, opacity, mask, clip, mode } = look;
         const layer = createLayer(this.host.renderer.flatten(parts), name, {
           opacity, mask, clip, mode: mode === 'through' ? 'normal' : mode,
-          locked: look.kind === 'layer' && look.locked,
+          alphaLocked: look.kind === 'layer' && look.alphaLocked,
         });
         const [first, ...rest] = sources;
         const nodes = rest.reduce<LayerNodes>((left, { id }) => replaceNode(left, id), replaceNode(this.nodes, first.id, layer));

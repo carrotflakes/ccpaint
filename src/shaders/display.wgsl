@@ -12,12 +12,18 @@ struct View {
   selection_y: vec2f,
   selection_origin: vec2f,
   selected: f32, // 1 なら選択範囲の縁を示す
+  selecting: f32, // 選択ペンで描いている途中の線を、1 なら足す色、2 なら削る色で見せる
+  frame: vec4f, // 新しい紙にする範囲 [左, 上, 右, 下]。右が左より大きいときだけ、その外を暗くする
 }
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var picture: texture_2d<f32>;
 @group(0) @binding(2) var linear_sampler: sampler;
 @group(0) @binding(3) var selection_tex: texture_2d<f32>;
+@group(0) @binding(4) var stroke_tex: texture_2d<f32>;
+@group(0) @binding(5) var tail_tex: texture_2d<f32>;
 
+const ADDING = vec3f(0.2, 0.5, 1.0);
+const REMOVING = vec3f(1.0, 0.3, 0.2);
 const OUTSIDE = vec3f(0.239); // style.css の body の背景と同じ
 
 // 等倍以下では普通の線形補間。拡大時は画素の境目だけをなめらかにして、ぼやけを防ぐ
@@ -43,6 +49,13 @@ fn on_selection_edge(p: vec2f) -> bool {
 
 @fragment
 fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+  let color = picture_at(pos);
+  let p = pos.x * view.axis_x + pos.y * view.axis_y + view.origin;
+  let kept = view.frame.z <= view.frame.x || (all(p >= view.frame.xy) && all(p < view.frame.zw));
+  return vec4f(color.rgb * select(0.5, 1.0, kept), 1.0);
+}
+
+fn picture_at(pos: vec4f) -> vec4f {
   let size = vec2f(textureDimensions(picture));
   let center = pos.x * view.axis_x + pos.y * view.axis_y + view.origin;
 
@@ -70,5 +83,11 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let cell = vec2i(floor(pos.xy / 8.0));
   let checker = select(0.8, 1.0, ((cell.x + cell.y) & 1) == 0);
   let back = vec3f(mix(checker, 1.0, view.paper));
-  return vec4f(mix(OUTSIDE, color.rgb + back * (1.0 - color.a), inside), 1.0);
+  var shown = color.rgb + back * (1.0 - color.a);
+  if (view.selecting > 0.0) {
+    let p = vec2i(floor(center));
+    let ink = max(textureLoad(stroke_tex, p, 0).a, textureLoad(tail_tex, p, 0).a);
+    shown = mix(shown, select(ADDING, REMOVING, view.selecting > 1.0), ink * 0.5);
+  }
+  return vec4f(mix(OUTSIDE, shown, inside), 1.0);
 }

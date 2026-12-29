@@ -1,5 +1,5 @@
 import { invert as inverse, transformBounds, type Affine } from './affine';
-import { clip, type Bounds } from './bounds';
+import { clip, union, type Bounds } from './bounds';
 
 /** 選択範囲。書き換えずに作り直す */
 export interface Selection {
@@ -14,8 +14,14 @@ export interface Selection {
 export type SelectMode = 'new' | 'add' | 'subtract';
 
 /** 何も選ばれていなければ null。選択がないときは、紙のどこにでも描ける */
-export function createSelection(width: number, height: number, mask: Uint8Array<ArrayBuffer>): Selection | null {
-  const bounds = findBounds(width, height, mask);
+export function createSelection(
+  width: number,
+  height: number,
+  mask: Uint8Array<ArrayBuffer>,
+  /** この外は 0 だと分かっている範囲。大きな紙で、全体を調べずに済ませる */
+  within: Bounds = { left: 0, top: 0, right: width, bottom: height },
+): Selection | null {
+  const bounds = findBounds(width, mask, within);
   return bounds && { width, height, mask, bounds };
 }
 
@@ -32,7 +38,8 @@ export function combine(
       mask[i] = mode === 'add' ? Math.max(mask[i], added.mask[i]) : Math.min(mask[i], 255 - added.mask[i]);
     }
   });
-  return createSelection(current.width, current.height, mask);
+  const within = mode === 'add' ? union(current.bounds, added.bounds)! : current.bounds;
+  return createSelection(current.width, current.height, mask, within);
 }
 
 export function selectAll(width: number, height: number): Selection {
@@ -59,6 +66,24 @@ export function shift({ width, height, mask, bounds }: Selection, dx: number, dy
     }
   }
   return createSelection(width, height, out);
+}
+
+/** 大きさを変えた紙に合わせる。新しい紙の左上は、前の紙の origin にある。紙全体になったら、選んでいないのと同じ */
+export function place(
+  { width: from, mask, bounds }: Selection,
+  origin: { x: number; y: number },
+  width: number,
+  height: number,
+): Selection | null {
+  const out = new Uint8Array(width * height);
+  const left = Math.max(bounds.left, origin.x);
+  const right = Math.min(bounds.right, origin.x + width);
+  if (left < right) {
+    for (let y = Math.max(bounds.top, origin.y); y < Math.min(bounds.bottom, origin.y + height); y++) {
+      out.set(mask.subarray(y * from + left, y * from + right), (y - origin.y) * width + left - origin.x);
+    }
+  }
+  return out.every((v) => v === 255) ? null : createSelection(width, height, out);
 }
 
 /** 拡大や回転をする。紙からはみ出した部分は失われる */
@@ -95,14 +120,14 @@ export function forEachRow(width: number, { left, top, right, bottom }: Bounds, 
   for (let y = top; y < bottom; y++) visit(y * width + left, y * width + right);
 }
 
-function findBounds(width: number, height: number, mask: Uint8Array): Bounds | null {
+function findBounds(width: number, mask: Uint8Array, within: Bounds): Bounds | null {
   let left = width, right = 0, top = -1, bottom = 0;
-  for (let y = 0; y < height; y++) {
+  for (let y = within.top; y < within.bottom; y++) {
     const row = y * width;
-    let first = 0;
-    while (first < width && mask[row + first] === 0) first++;
-    if (first === width) continue;
-    let last = width;
+    let first = within.left;
+    while (first < within.right && mask[row + first] === 0) first++;
+    if (first === within.right) continue;
+    let last = within.right;
     while (mask[row + last - 1] === 0) last--;
     if (top < 0) top = y;
     bottom = y + 1;

@@ -1,6 +1,6 @@
 import type { PaintDocument, Structure } from './document';
 import type { ExtensionRegistry, LoadedFilter } from './extension/registry';
-import { replaceNode, type NodeId } from './layer-tree';
+import { isLocked, replaceNode, type NodeId } from './layer-tree';
 import { buildParamFields } from './param-fields';
 import { paramValues, type ParamValues } from './settings';
 import { element } from './ui';
@@ -30,13 +30,14 @@ export class AdjustPanel {
   }
 
   render(): void {
-    const { active } = this.host.document();
+    const { active, structure } = this.host.document();
     const loaded = active.kind === 'adjust' ? this.host.registry.filter(active.filter) : undefined;
     this.panel.hidden = !loaded;
     if (active.kind !== 'adjust' || !loaded) {
       this.shown = null;
       return;
     }
+    this.fields.inert = isLocked(structure.layers, active.id);
     const params = loaded.filter.params ?? {};
     if (this.shown?.id !== active.id || this.shown.loaded !== loaded) {
       this.shown = { id: active.id, loaded };

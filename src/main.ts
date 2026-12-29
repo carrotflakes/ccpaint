@@ -16,13 +16,15 @@ import { readOra, writeOra } from './file/ora';
 import { FilterPanel } from './filter-panel';
 import { listenPointer } from './input';
 import { LayerPanel } from './layer-panel';
-import { pathTo, surfacesOf } from './layer-tree';
+import { isLocked, pathTo, surfacesOf } from './layer-tree';
 import { movable, MoveTool } from './move-tool';
 import { Navigation } from './navigation';
 import { PickTool } from './pick-tool';
 import { showRecovery } from './recovery-dialog';
 import { RegionTool, type RegionHost } from './region-tool';
 import { Renderer } from './renderer';
+import { ResizePanel } from './resize-panel';
+import { SelectPen } from './select-pen';
 import { SelectTool, type SelectHost } from './select-tool';
 import { invert, selectAll } from './selection';
 import { loadSettings, paramValues, parseColor, saveSettings } from './settings';
@@ -61,6 +63,8 @@ async function start(): Promise<void> {
   let file: FileSystemFileHandle | null = null;
   let fileBusy = false;
   let frame = 0;
+  /** view が合わせてある、紙の左上 */
+  let origin: Point = picture.origin;
 
   const encoder = new Encoder();
   const autosave = new Autosave({
@@ -79,10 +83,12 @@ async function start(): Promise<void> {
     frame ||= requestAnimationFrame(() => {
       frame = 0;
       brushTool.flush();
+      selectPen.flush();
       moveTool.flush();
       filterPanel.flush();
+      resizePanel.render();
       renderer.present(picture.structure, view);
-      moveTool.render(toolPanel.tool === 'move');
+      moveTool.render(toolPanel.tool === 'move' && !resizePanel.open);
       brushTool.presented();
       if (toolPanel.tool === 'brush') brushTool.prepare();
     });
@@ -92,6 +98,12 @@ async function start(): Promise<void> {
 
   /** 絵や履歴が変わった後に、パネルと画面を合わせる */
   const refresh = () => {
+    if (picture.origin !== origin) {
+      // 紙の大きさが変わった(元に戻したときも含む)。絵は画面の同じ所に見せ続ける
+      view.shiftOrigin({ x: picture.origin.x - origin.x, y: picture.origin.y - origin.y });
+      origin = picture.origin;
+      ui.setView(view);
+    }
     ui.setState({
       canUndo: picture.canUndo,
       canRedo: picture.canRedo,
@@ -148,6 +160,7 @@ async function start(): Promise<void> {
   const replacePicture = (next: () => Picture) => {
     picture.destroy();
     picture = next();
+    origin = picture.origin;
     view.flip = false;
     fit();
     refresh();
@@ -173,14 +186,14 @@ async function start(): Promise<void> {
   const saveTo = async (handle: FileSystemFileHandle) => {
     notify('保存しています…');
     // 書き出している間も描けるよう、この時点の状態を写し取る
-    const { position, structure } = picture;
+    const { position, structure, width, height } = picture;
     const target = picture;
     const [whole, ...images] = await Promise.all([
       renderer.readPicture(structure).then((pixels) => encoder.run('picture', pixels, structure.paper)),
       ...[...surfacesOf(structure.layers)].map(async (surface) =>
         [surface, await encoder.run('layer', await renderer.readSurface(surface))] as const),
     ]);
-    await write(handle, await writeOra(structure, target, new Map(images), whole));
+    await write(handle, await writeOra(structure, { width, height }, new Map(images), whole));
     if (picture === target) {
       picture.markSaved(position);
       file = handle;
@@ -341,8 +354,8 @@ async function start(): Promise<void> {
   const fillSelected = (color: () => Color | null) => whenIdle(() => {
     const painted = color();
     if (!picture.structure.selection || !mayPaint(painted === null)) return;
-    const { surface, locked } = picture.target!;
-    picture.painted(surface, renderer.fillSelected(surface, painted, locked), null);
+    const { surface, alphaLocked } = picture.target!;
+    picture.painted(surface, renderer.fillSelected(surface, painted, alphaLocked), null);
     if (painted) colorPanel.used(settings.color);
   });
 
@@ -423,6 +436,7 @@ async function start(): Promise<void> {
     settings,
     registry,
     () => toolPanel.tool === 'brush',
+    () => toolPanel.tool === 'selectPen',
     () => toolPanel.use('brush'),
     () => {
       saveSettings(settings);
@@ -435,16 +449,37 @@ async function start(): Promise<void> {
     renderer,
     registry,
     document: () => picture,
-    isBusy: () => working() || fileBusy,
+    isBusy: () => working() || fileBusy || filtering(),
     changed: refresh,
     requestFrame,
     notify,
   });
 
-  /** フィルタの調整中は、絵を変える操作を断る */
+  const resizePanel = new ResizePanel({
+    view,
+    document: () => picture,
+    renderer,
+    showAll(covered) {
+      const { x, y, height } = visibleArea();
+      const width = Math.max(1, canvas.width - covered * devicePixelRatio - x);
+      const [mx, my] = [width * 0.1, height * 0.1];
+      view.fit(picture.width, picture.height, { x: x + mx, y: y + my, width: width - mx * 2, height: height - my * 2 });
+      viewChanged();
+    },
+    isBusy: () => working() || fileBusy || filtering(),
+    changed() {
+      refresh();
+      viewChanged();
+    },
+    requestFrame,
+    notify,
+  });
+
+  /** フィルタやキャンバスサイズを決めている間は、絵を変える操作を断る */
   const filtering = () => {
     if (filterPanel.open) notify('先にフィルタを適用するか、やめてください');
-    return filterPanel.open;
+    if (resizePanel.open) notify('先にキャンバスサイズを決めるか、やめてください');
+    return filterPanel.open || resizePanel.open;
   };
 
   const adjustPanel = new AdjustPanel({
@@ -489,8 +524,9 @@ async function start(): Promise<void> {
     registry,
     settings,
     stats,
-    choose: (eraserEnd) => (eraserEnd && registry.brush(settings.eraser)) || brushPanel.current,
+    choose: (eraserEnd) => (eraserEnd && registry.brush(settings.eraser)) || brushPanel.drawing,
   });
+  const selectPen = new SelectPen({ ...selecting, registry, settings, choose: () => brushPanel.current });
   const moveTool = new MoveTool(host);
   const tools: Record<ToolName, Tool> = {
     brush: brushTool,
@@ -498,12 +534,13 @@ async function start(): Promise<void> {
     wand: new RegionTool(region, 'select'),
     lasso: new SelectTool(selecting, 'lasso'),
     rect: new SelectTool(selecting, 'rect'),
+    selectPen,
     move: moveTool,
     pick: new PickTool({ ...host, picked: (color) => colorPanel.set(color) }),
   };
 
   /** 描いている途中など、絵や表示を変えてはいけない間 */
-  const working = () => Object.values(tools).some((tool) => tool.busy);
+  const working = () => resizePanel.busy || Object.values(tools).some((tool) => tool.busy);
 
   /** 断る理由があれば知らせる */
   const allow = (refused: string | null | false) => {
@@ -516,18 +553,24 @@ async function start(): Promise<void> {
       : path.at(-1)!.visible ? '非表示のグループの中には描けません' : '非表示のレイヤーには描けません';
   };
 
+  /** whole なら、グループの中のものも調べる */
+  const locked = (whole = false) => {
+    const { layers, active } = picture.structure;
+    return isLocked(layers, active, whole) ? 'ロックしたレイヤーは変えられません' : null;
+  };
+
   /** 選んでいるレイヤーに描けるか */
   const mayPaint = (erases = false) => {
     const { active, target } = picture;
-    return allow(hidden() ?? (
-      target ? erases && target.locked && '透明部分を保護しているので消せません'
+    return allow(hidden() ?? locked() ?? (
+      target ? erases && target.alphaLocked && '透明部分を保護しているので消せません'
       : active.kind === 'group' ? 'グループには描けません。中のレイヤーを選んでください'
       : '調整レイヤーには描けません。効かせる場所は、マスクを作って描きます'
     ));
   };
   const mayMove = () => {
     const { active, structure: { editMask, selection } } = picture;
-    return allow(hidden() ?? (movable(active, editMask, selection).layers.length === 0 && '動かせるものがありません'));
+    return allow(hidden() ?? locked(!editMask) ?? (movable(active, editMask, selection).layers.length === 0 && '動かせるものがありません'));
   };
 
   const flip = (x: number, y: number) => whenIdle(() => {
@@ -559,7 +602,7 @@ async function start(): Promise<void> {
   /** 移動の道具の、つまみに乗っているかを調べるための位置 */
   let pointer: Point = { x: 0, y: 0 };
   canvas.addEventListener('pointermove', (e) => {
-    if (toolPanel.tool !== 'move') return;
+    if (toolPanel.tool !== 'move' && !resizePanel.open) return;
     pointer = { x: e.clientX * devicePixelRatio, y: e.clientY * devicePixelRatio };
     updateCursor();
   });
@@ -572,9 +615,10 @@ async function start(): Promise<void> {
     const { tool } = toolPanel;
     const size = brushPanel.currentSettings?.size ?? 1;
     canvas.style.cursor = navigationCursor ?? (tools.fill.busy || tools.wand.busy ? 'progress'
+      : resizePanel.open ? resizePanel.cursorAt(pointer)
       : picksWith(altHeld) ? PICK_CURSOR
       : tool === 'move' ? moveTool.cursorAt(pointer)
-      : tool === 'brush' ? brushCursor((size * view.zoom) / devicePixelRatio)
+      : tool === 'brush' || tool === 'selectPen' ? brushCursor((size * view.zoom) / devicePixelRatio)
       : 'crosshair');
   };
 
@@ -593,11 +637,19 @@ async function start(): Promise<void> {
   listenPointer(canvas, {
     begin(sample, info) {
       // メニューの外を押したのは、閉じるため
-      if (!ready || element('menu').matches(':popover-open') || filtering()) return;
-      const name = info.eraserEnd ? 'brush' : picksWith(info.alt) ? 'pick' : toolPanel.tool;
-      // 素早く続けて描いた線を取りこぼさないよう、ブラシどうしなら前の線の処理を待たない
-      if (Object.values(tools).some((tool) => tool.busy && !(tool === brushTool && name === 'brush'))) return;
-      const erases = name === 'brush' && (info.eraserEnd || Boolean(brushPanel.current?.brush.erase));
+      if (!ready || element('menu').matches(':popover-open')) return;
+      if (resizePanel.open) {
+        current = resizePanel;
+        resizePanel.begin(sample);
+        return;
+      }
+      if (filtering()) return;
+      // 選択ペンでは、ペンの消しゴム側は選択範囲を削る
+      const name = info.eraserEnd && toolPanel.tool !== 'selectPen' ? 'brush' : picksWith(info.alt) ? 'pick' : toolPanel.tool;
+      // 素早く続けて描いた線を取りこぼさないよう、同じ道具で描き続けるなら前の線の処理を待たない
+      const next = name === 'brush' || name === 'selectPen' ? tools[name] : null;
+      if (Object.values(tools).some((tool) => tool.busy && tool !== next)) return;
+      const erases = name === 'brush' && (info.eraserEnd || Boolean(brushPanel.drawing?.brush.erase));
       if (['brush', 'fill'].includes(name) && !mayPaint(erases)) return;
       if (name === 'move' && !mayMove()) return;
       current = tools[name];
@@ -643,7 +695,7 @@ async function start(): Promise<void> {
   ]);
   ready = true;
   updateCursor();
-  if (backups.length > 0) showRecovery(backups, restore);
+  if (backups.length > 0) showRecovery(backups, restore, (error) => notify(`捨てられませんでした: ${messageOf(error)}`, true));
 }
 
 function messageOf(error: unknown): string {
