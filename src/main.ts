@@ -31,6 +31,7 @@ import { ResizePanel } from './resize-panel';
 import { SelectPen } from './select-pen';
 import { SelectTool, type SelectHost } from './select-tool';
 import { invert, selectAll } from './selection';
+import { SelectionPanel } from './selection-panel';
 import { loadSettings, paramValues, parseColor, replaceSettings, saveSettings } from './settings';
 import { Stats } from './stats';
 import type { Picture, Tool, ToolHost, ToolName } from './tool';
@@ -81,7 +82,7 @@ async function start(): Promise<void> {
     encoder,
     document: () => picture,
     file: () => ({ name: fileName(), handle: file }),
-    isBusy: (late) => filterPanel.open || moveTool.busy || (!late && (working() || fileBusy)),
+    isBusy: (late) => filterPanel.open || selectionPanel.open || moveTool.busy || (!late && (working() || fileBusy)),
     saved: (at) => {
       element('autosave-state').textContent = `${at.toLocaleTimeString('ja', { timeStyle: 'short' })} に自動保存しました`;
     },
@@ -95,6 +96,7 @@ async function start(): Promise<void> {
       selectPen.flush();
       moveTool.flush();
       filterPanel.flush();
+      selectionPanel.flush();
       resizePanel.render();
       renderer.present(picture.structure, view);
       moveTool.render(toolPanel.tool === 'move' && !resizePanel.open);
@@ -117,7 +119,7 @@ async function start(): Promise<void> {
       canUndo: picture.canUndo,
       canRedo: picture.canRedo,
       canRedraw: picture.lastSource !== null,
-      selected: picture.structure.selection !== null,
+      selected: picture.structure.selection !== null && !selectionPanel.open, // 調整している間は使えない
     });
     brushPanel.render();
     layerPanel.render();
@@ -560,11 +562,20 @@ async function start(): Promise<void> {
     notify,
   });
 
-  /** フィルタやキャンバスサイズを決めている間は、絵を変える操作を断る */
+  const selectionPanel = new SelectionPanel({
+    renderer,
+    document: () => picture,
+    isBusy: () => working() || fileBusy || filtering(),
+    changed: refresh,
+    requestFrame,
+  });
+
+  /** フィルタやキャンバスサイズなどを決めている間は、絵を変える操作を断る */
   const filtering = () => {
     if (filterPanel.open) notify('先にフィルタを適用するか、やめてください');
     if (resizePanel.open) notify('先にキャンバスサイズを決めるか、やめてください');
-    return filterPanel.open || resizePanel.open;
+    if (selectionPanel.open) notify('先に選択範囲の調整を適用するか、やめてください');
+    return filterPanel.open || resizePanel.open || selectionPanel.open;
   };
 
   const adjustPanel = new AdjustPanel({

@@ -149,6 +149,8 @@ export class Renderer {
   selectionTransform: Affine = IDENTITY;
   /** 新しい紙にする範囲。その外を暗く表示する。キャンバスサイズを決めている間だけ使う */
   newPaper: Rect | null = null;
+  /** 選んでいない所に色を付けて見せるか。選択範囲を調整している間だけ使う */
+  veil = false;
   /** 紙の外の明るさ(0〜1) */
   outside = 0;
   /** 描画中のストロークが触れたタイルと範囲 */
@@ -574,7 +576,7 @@ export class Renderer {
       axisX.x, axisX.y, axisY.x, axisY.y, origin.x, origin.y, view.zoom, picture.paper ? 1 : 0,
       back.a, back.b, back.c, back.d, back.e, back.f, this.selection ? 1 : 0, select === 'add' ? 1 : select ? 2 : 0,
       x, y, x + width, y + height,
-      this.outside, 0, 0, 0,
+      this.outside, this.veil ? 1 : 0, 0, 0,
     ]));
     const encoder = this.device.createCommandEncoder();
     this.compose(encoder, picture);

@@ -161,6 +161,7 @@
       <button id="fillSelection">塗る</button>
       <button id="clearSelection" title="Delete">消す</button>
       <button id="invertSelection" title="Ctrl+Shift+I">反転</button>
+      <button id="adjustSelection" title="選択範囲を広げる、狭める、ぼかす">広げる・ぼかす</button>
       <button id="deselect" title="Ctrl+D">選択をやめる</button>
     </div>
 
@@ -260,6 +261,16 @@
       <div class="row actions">
         <button id="filterCancel" title="Esc">やめる</button>
         <button id="filterApply" title="Enter">適用</button>
+      </div>
+    </aside>
+    <aside id="selection-panel" class="float" aria-labelledby="selection-name" hidden>
+      <h2 id="selection-name">選択範囲を調整</h2>
+      <div id="selection-params"></div>
+      <p class="note">赤い所は選ばれていません。</p>
+      <p id="selection-empty" class="note" role="status" hidden>狭めすぎて、何も残りません。</p>
+      <div class="row actions">
+        <button id="adjustSelectionCancel" title="Esc">やめる</button>
+        <button id="adjustSelectionApply" title="Enter">適用</button>
       </div>
     </aside>
     <aside id="resize-panel" class="float" aria-labelledby="resize-name" hidden>

@@ -15,6 +15,7 @@ struct View {
   selecting: f32, // 選択ペンで描いている途中の線を、1 なら足す色、2 なら削る色で見せる
   frame: vec4f, // 新しい紙にする範囲 [左, 上, 右, 下]。右が左より大きいときだけ、その外を暗くする
   outside: f32, // 紙の外の明るさ
+  veil: f32, // 1 なら、選んでいない所に色を付ける
 }
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var picture: texture_2d<f32>;
@@ -88,6 +89,9 @@ fn picture_at(pos: vec4f) -> vec4f {
     let p = vec2i(floor(center));
     let ink = max(textureLoad(stroke_tex, p, 0).a, textureLoad(tail_tex, p, 0).a);
     shown = mix(shown, select(ADDING, REMOVING, view.selecting > 1.0), ink * 0.5);
+  }
+  if (view.veil > 0.0) {
+    shown = mix(REMOVING, shown, 0.6 + 0.4 * textureLoad(selection_tex, vec2i(floor(center)), 0).r);
   }
   return vec4f(mix(vec3f(view.outside), shown, inside), 1.0);
 }

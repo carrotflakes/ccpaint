@@ -77,7 +77,7 @@ export class Ui {
     element('pick').addEventListener('click', () => actions.togglePick());
     const menu = element('menu');
     const popups = [menu, element('view-menu'), element('color-popover'), element('brush-popover'), element('layer-menu')];
-    for (const panel of [...this.panels, ...popups, element('selection-bar'), element('adjust-panel'), element('resize-panel')]) {
+    for (const panel of [...this.panels, ...popups, element('selection-bar'), element('adjust-panel'), element('resize-panel'), element('selection-panel')]) {
       // 操作後にフォーカスが残ると、次のキー操作がスライダーに効いてしまう
       panel.addEventListener('change', () => blur());
       panel.addEventListener('click', (e) => {

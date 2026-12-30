@@ -1597,6 +1597,52 @@ const tests = {
     await app.done();
   },
 
+  async 選択範囲を広げてぼかす() {
+    const app = await open({ ...BLACK, ...BAND });
+    const { page } = app;
+    await app.press('m');
+    await app.drag([300, 200], [500, 400]);
+    await app.click('adjustSelection');
+    await app.param('selection-params', 'grow', 20);
+    // 選んでいない所には色が付く
+    const [outside, within] = await app.colors([[100, 300], [400, 300]]);
+    assert.ok(outside[0] > outside[2] + 50, `外の色 ${outside}`);
+    assert.deepEqual(within, [255, 255, 255]);
+    if (shots) await page.screenshot({ path: `${shots}/selection-adjust.png` });
+    // 調整している間は、描いたり履歴を動かしたりできない
+    await app.press('Control+z', 'Delete');
+    assert.equal(await page.isVisible('#selection-panel'), true);
+    await app.press('Enter');
+    await app.click('fillSelection');
+    await app.press('Control+d');
+    near((await app.pixels()).ink, 240 * 240, 30 * 30, '広げた所まで塗る');
+    await app.press('Control+z', 'Control+z', 'Control+z');
+
+    // 履歴を 1 つ戻すと、調整する前の範囲になっている
+    await app.click('adjustSelection');
+    await app.param('selection-params', 'blur', 30);
+    await app.click('adjustSelectionApply');
+    await app.click('fillSelection');
+    await app.press('Control+d');
+    const soft = await app.pixels('selection-soft');
+    near(soft.dark(400, 300), 1, 0, '中');
+    near(soft.dark(300, 300), 0.5, 0.05, '境目');
+    near(soft.dark(268, 300), 0, 0, '外');
+    near(soft.width(400, 100, 500), 200, 1, 'ぼかしても大きさは変わらない');
+    await app.press('Control+z', 'Control+z', 'Control+z');
+
+    // 狭めすぎたら適用できず、やめると元の範囲が残る
+    await app.click('adjustSelection');
+    await app.param('selection-params', 'grow', -100);
+    assert.equal(await page.isVisible('#selection-empty'), true);
+    assert.equal(await page.isDisabled('#adjustSelectionApply'), true);
+    await app.press('Escape');
+    await app.click('fillSelection');
+    await app.press('Control+d');
+    near((await app.pixels()).ink, 200 * 200, 1, 'やめると元のまま');
+    await app.done();
+  },
+
   async 選択範囲を足し引きする() {
     const app = await open({ ...BLACK, penSize: 4, minSize: 100, smoothing: 0 });
     /** 選択の中を塗って、どこが選ばれていたかを調べる */
