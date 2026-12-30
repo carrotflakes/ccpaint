@@ -101,7 +101,7 @@ export class ReferencePanel {
   sync(): void {
     const { open } = this.host.settings.reference;
     this.panel.hidden = !open;
-    element('referenceToggle').textContent = open ? '資料の窓を閉じる' : '資料の窓を開く';
+    element('referenceToggle').textContent = open ? '資料を閉じる' : '資料を開く';
     if (!open) return;
     this.place();
     this.loaded ??= this.guard('資料の読み込み', async () => {

@@ -776,7 +776,7 @@ async function start(): Promise<void> {
   listenPointer(canvas, {
     begin(sample, info) {
       // メニューの外を押したのは、閉じるため
-      if (!ready || element('menu').matches(':popover-open')) return;
+      if (!ready || document.querySelector('#menu:popover-open, #settings-menu:popover-open')) return;
       if (resizePanel.open) {
         current = resizePanel;
         resizePanel.begin(sample);

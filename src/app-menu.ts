@@ -2,7 +2,7 @@ import { isAssociated, openExtensionFolder, pickFolder, setAssociated } from './
 import type { Settings } from './settings';
 import { element } from './ui';
 
-/** メニューのうち、Windows アプリだけにある項目 */
+/** 設定のうち、Windows アプリだけにある項目 */
 export function bindAppMenu(settings: Settings, changed: () => void, failed: (error: unknown) => void): void {
   element('app-menu').hidden = false;
   const reset = element('resetExtensionFolder');

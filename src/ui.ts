@@ -78,7 +78,8 @@ export class Ui {
     for (const name of ACTIONS) element(name).addEventListener('click', () => actions[name]());
     element('pick').addEventListener('click', () => actions.togglePick());
     const menu = element('menu');
-    const popups = [menu, element('view-menu'), element('color-popover'), element('brush-popover'), element('layer-menu')];
+    const settingsMenu = element('settings-menu');
+    const popups = [menu, settingsMenu, element('view-menu'), element('color-popover'), element('brush-popover'), element('layer-menu')];
     for (const panel of [...this.panels, ...popups, element('selection-bar'), element('adjust-panel'), element('resize-panel'), element('selection-panel'), element('reference')]) {
       // 操作後にフォーカスが残ると、次のキー操作がスライダーに効いてしまう
       panel.addEventListener('change', () => blur());
@@ -88,7 +89,7 @@ export class Ui {
       panel.addEventListener('contextmenu', (e) => e.preventDefault());
     }
     // 1 回で済む操作を選んだら閉じる。スライダーなどを触っている間は開いたままにする
-    for (const popup of [menu, element('layer-menu'), element('brush-popover')]) {
+    for (const popup of [menu, settingsMenu, element('layer-menu'), element('brush-popover')]) {
       popup.addEventListener('click', (e) => {
         if ((e.target as Element).closest('button')) popup.hidePopover();
       });

@@ -184,59 +184,69 @@
           <button id="open" title="Ctrl+O">開く</button>
           <button id="save" title="Ctrl+S">保存</button>
           <button id="saveAs" title="Ctrl+Shift+S">別名で保存</button>
+          <button id="importImage" title="画像をレイヤーに読み込む。貼り付け(Ctrl+V)や、ファイルのドラッグでも読み込めます">画像を読み込む</button>
+          <button id="exportPng" title="Ctrl+Shift+E">PNG に書き出す</button>
         </div>
         <button id="resize" class="wide" title="余白を足す、または切り取る。絵の大きさは変わらない">キャンバスサイズを変える</button>
-        <button id="importImage" class="wide" title="貼り付け(Ctrl+V)や、ファイルのドラッグでも読み込めます">画像をレイヤーに読み込む</button>
-        <button id="exportPng" class="wide" title="Ctrl+Shift+E">PNG に書き出す</button>
         <p id="autosave-state" class="note"></p>
       </section>
       <section>
         <h2>フィルタ</h2>
         <div id="filters" class="row"></div>
       </section>
-      <section>
-        <h2>筆圧(全ブラシ共通)</h2>
-        <label class="field">硬さ <output id="pressureCurve-value"></output>
-          <input id="pressureCurve" type="range" min="-100" max="100" step="5" /></label>
-        <label class="field">マウスの速度の影響 <output id="mouseSpeed-value"></output>
-          <input id="mouseSpeed" type="range" min="0" max="100" /></label>
-        <label class="check"><input id="taperTarget" type="checkbox" />入り抜きをペンにも付ける</label>
+      <section class="row">
+        <button id="referenceToggle" title="S"></button>
+        <button popovertarget="settings-menu" title="筆圧、液タブ、配色など">設定</button>
       </section>
-      <section>
-        <h2>液タブ</h2>
-        <label class="check" title="ペンを使うと自動で入る"><input id="ignorePanelTouch" type="checkbox" />色とレイヤーのパネルで指を無視する</label>
-        <label class="check"><input id="mirrored" type="checkbox" />道具とパネルの左右を入れ替える</label>
-      </section>
-      <section>
-        <h2>画面</h2>
-        <button id="referenceToggle" class="wide" title="S"></button>
-        <label class="check"><input id="lightTheme" type="checkbox" />明るい配色にする</label>
-      </section>
-      <section>
-        <h2>設定</h2>
-        <div class="row">
-          <button id="exportSettings" title="ブラシ、パレット、配置などを、別のブラウザやアプリへ移せる">書き出す</button>
-          <button id="importSettings">読み込む</button>
-        </div>
-      </section>
-      <section id="app-menu" hidden>
-        <h2>Windows アプリ</h2>
-        <label class="check"><input id="associated" type="checkbox" />.ora をダブルクリックで開く</label>
-        <h2 class="small">拡張のフォルダ</h2>
-        <p id="extension-folder" class="note"></p>
-        <div class="row actions">
-          <button id="openExtensionFolder">開く</button>
-          <button id="pickExtensionFolder">変える</button>
-        </div>
-        <button id="resetExtensionFolder" class="wide">標準のフォルダに戻す</button>
-      </section>
-      <section>
-        <details>
-          <summary>計測</summary>
-          <div id="stats"></div>
-          <p class="note">画面に映るまでの時間は含みません</p>
-        </details>
-      </section>
+    </div>
+
+    <div id="settings-menu" class="popup" popover aria-label="設定">
+      <div>
+        <section>
+          <h2>筆圧(全ブラシ共通)</h2>
+          <label class="field">硬さ <output id="pressureCurve-value"></output>
+            <input id="pressureCurve" type="range" min="-100" max="100" step="5" /></label>
+          <label class="field">マウスの速度の影響 <output id="mouseSpeed-value"></output>
+            <input id="mouseSpeed" type="range" min="0" max="100" /></label>
+          <label class="check"><input id="taperTarget" type="checkbox" />入り抜きをペンにも付ける</label>
+        </section>
+        <section>
+          <h2>液タブ</h2>
+          <label class="check" title="ペンを使うと自動で入る"><input id="ignorePanelTouch" type="checkbox" />色とレイヤーのパネルで指を無視する</label>
+          <label class="check"><input id="mirrored" type="checkbox" />道具とパネルの左右を入れ替える</label>
+        </section>
+      </div>
+      <div>
+        <section>
+          <h2>画面</h2>
+          <label class="check"><input id="lightTheme" type="checkbox" />明るい配色にする</label>
+        </section>
+        <section>
+          <h2>設定の持ち運び</h2>
+          <div class="row">
+            <button id="exportSettings" title="ブラシ、パレット、配置などを、別のブラウザやアプリへ移せる">書き出す</button>
+            <button id="importSettings">読み込む</button>
+          </div>
+        </section>
+        <section id="app-menu" hidden>
+          <h2>Windows アプリ</h2>
+          <label class="check"><input id="associated" type="checkbox" />.ora をダブルクリックで開く</label>
+          <h2 class="small">拡張のフォルダ</h2>
+          <p id="extension-folder" class="note"></p>
+          <div class="row actions">
+            <button id="openExtensionFolder">開く</button>
+            <button id="pickExtensionFolder">変える</button>
+          </div>
+          <button id="resetExtensionFolder" class="wide">標準のフォルダに戻す</button>
+        </section>
+        <section>
+          <details>
+            <summary>計測</summary>
+            <div id="stats"></div>
+            <p class="note">画面に映るまでの時間は含みません</p>
+          </details>
+        </section>
+      </div>
     </div>
 
     <div id="brush-popover" class="popup" popover aria-label="ブラシの一覧"><div id="brushes"></div></div>

@@ -82,6 +82,11 @@ async function open(settings = {}, address = url, shared = null) {
       await page.click(`#menu ${selector}`);
       await settle();
     },
+    /** メニューから設定を開く */
+    async settings() {
+      await page.click('[popovertarget=menu]');
+      await page.click('#menu [popovertarget=settings-menu]');
+    },
     /** レイヤーの「そのほかの操作」の中のボタンを押す */
     async layerMenu(selector) {
       await page.click('#layer-more');
@@ -2316,7 +2321,7 @@ const tests = {
     assert.equal(await layers(), 3, 'ペンでは押せる');
 
     // 設定で戻せて、その後にペンを使っても勝手に変わらない
-    await page.click('[popovertarget=menu]');
+    await app.settings();
     assert.equal(await page.isChecked('#ignorePanelTouch'), true);
     await page.click('#ignorePanelTouch');
     await page.keyboard.press('Escape');
@@ -2334,12 +2339,12 @@ const tests = {
     };
     const full = WIDTH + LEFT + RIGHT;
     await app.stroke(line(300, 1));
-    await page.click('[popovertarget=menu]');
+    await app.settings();
     await page.click('#mirrored');
     assert.deepEqual(await box('#sidebar'), [0, RIGHT]);
     assert.deepEqual(await box('#tools'), [full - LEFT, full]);
-    const [, menuEnd] = await box('#menu');
-    assert.ok(menuEnd <= full - LEFT, 'メニューは道具の内側に出る');
+    const [, menuEnd] = await box('#settings-menu');
+    assert.ok(menuEnd <= full - LEFT, '設定は道具の内側に出る');
     if (shots) await page.screenshot({ path: `${shots}/mirrored-menu.png` });
     await page.keyboard.press('Escape');
     await app.settle();
@@ -2382,7 +2387,7 @@ const tests = {
     if (shots) await page.screenshot({ path: `${shots}/mirrored-resize.png` });
     await page.keyboard.press('Escape');
 
-    await page.click('[popovertarget=menu]');
+    await app.settings();
     const again = await open({}, url, app.context);
     assert.equal((await again.page.locator('#sidebar').boundingBox()).x, 0, '開き直しても覚えている');
     await again.page.close();
@@ -2441,7 +2446,9 @@ const tests = {
     const picture = [[400, 300], [400, 200], [300, 300]];
     const before = await app.colors(picture);
 
-    await app.menu('#lightTheme');
+    await app.settings();
+    await page.click('#lightTheme');
+    await app.settle();
     if (shots) await page.screenshot({ path: `${shots}/light-menu.png` });
     await page.keyboard.press('Escape');
     await app.settle();
@@ -2455,7 +2462,9 @@ const tests = {
     assert.deepEqual(await again.page.evaluate(() => [document.documentElement.className, document.getElementById('lightTheme').checked]),
       ['light', true], '開き直しても覚えている');
     await again.page.close();
-    await app.menu('#lightTheme');
+    await app.settings();
+    await page.click('#lightTheme');
+    await app.settle();
     await page.keyboard.press('Escape');
     await app.settle();
     assert.deepEqual(await outside(), [61, 61, 61], '元に戻せる');
@@ -2577,19 +2586,19 @@ const tests = {
     const { page } = app;
     await fakeDisk(page);
     await app.slide('size', 700);
-    await page.click('[popovertarget=menu]');
+    await app.settings();
     await page.click('#mirrored');
     await page.click('#exportSettings');
     await page.waitForFunction(() => document.getElementById('notice').textContent.includes('設定を書き出しました'));
     const saved = await page.evaluate(() => localStorage.getItem('ccpaint.settings'));
     assert.deepEqual(JSON.parse(await readFile(page, 'ccpaint設定.json')), JSON.parse(saved));
 
-    await page.click('[popovertarget=menu]');
+    await app.settings();
     await page.click('#mirrored');
     await app.slide('size', 200);
     assert.notEqual(await page.evaluate(() => localStorage.getItem('ccpaint.settings')), saved);
     await page.evaluate(() => { window.openName = 'ccpaint設定.json'; });
-    if (!await page.isVisible('#menu')) await page.click('[popovertarget=menu]');
+    if (!await page.isVisible('#settings-menu')) await app.settings();
     await Promise.all([page.waitForEvent('load'), page.click('#importSettings')]);
     await page.waitForFunction(() => !['', 'wait'].includes(document.getElementById('canvas').style.cursor));
     assert.equal((await page.locator('#sidebar').boundingBox()).x, 0, '配置も戻る');
@@ -2635,8 +2644,14 @@ const tests = {
   async メニューの外を押しても描かない() {
     const app = await open(BLACK);
     await app.page.click('[popovertarget=menu]');
+    if (shots) await app.page.screenshot({ path: `${shots}/menu.png` });
     await app.stroke(line(600, 1, 400, 700));
     assert.equal(await app.page.isVisible('#menu'), false, '閉じる');
+    await app.settings();
+    assert.equal(await app.page.isVisible('#menu'), false, '設定と入れ替わる');
+    if (shots) await app.page.screenshot({ path: `${shots}/settings.png` });
+    await app.stroke(line(650, 1, 400, 780));
+    assert.equal(await app.page.isVisible('#settings-menu'), false, '設定も閉じる');
     assert.equal((await app.pixels()).ink, 0);
     // 色の小窓は、閉じる操作がそのまま描き始めになる
     await app.click('color-current');
