@@ -316,6 +316,8 @@ section + section { border-top: 1px solid var(--line); }
 #outline path, #frame path, #resize-frame path { fill: none; stroke: white; }
 #outline path + path, #frame path + path, #resize-frame path + path { stroke: #1a1a1a; stroke-dasharray: 5; }
 #frame rect, #frame circle, #resize-frame rect { fill: white; stroke: #1a1a1a; stroke-width: 1.5; }
+/* OS のカーソルでは出せない、大きなブラシの輪 */
+#ring { position: fixed; top: 0; left: 0; border: 1px solid white; border-radius: 50%; outline: 1px solid #333; pointer-events: none; }
 #resize-panel .field { align-items: center; }
 #resize-panel input { width: 110px; height: 36px; font: inherit; }
 [inert] { opacity: 0.4; }

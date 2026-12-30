@@ -39,6 +39,7 @@ import { outsideGray, showTheme } from './theme';
 import { ToolPanel } from './tool-panel';
 import { element, Ui } from './ui';
 import { View, type Point } from './view';
+import { WarpTool } from './warp-tool';
 
 const ROTATE_STEP = Math.PI / 12;
 const ZOOM_STEP = Math.SQRT2;
@@ -95,6 +96,8 @@ async function start(): Promise<void> {
       brushTool.flush();
       selectPen.flush();
       moveTool.flush();
+      warpTool.flush();
+      if (toolPanel.tool !== 'warp') warpTool.release();
       filterPanel.flush();
       selectionPanel.flush();
       resizePanel.render();
@@ -464,7 +467,7 @@ async function start(): Promise<void> {
       useEraser: () => brushPanel.useKind('eraser'),
       useTool: (tool) => toolPanel.use(tool),
       togglePick: () => setPicking(!picking),
-      stepSize: (direction) => brushPanel.stepSize(direction),
+      stepSize: (direction) => (toolPanel.tool === 'warp' ? toolPanel.stepWarp(direction) : brushPanel.stepSize(direction)),
       shiftPicture: (dx) => {
         view.pan(Math.round(dx * devicePixelRatio), 0);
         viewChanged();
@@ -624,6 +627,7 @@ async function start(): Promise<void> {
   });
   const selectPen = new SelectPen({ ...selecting, registry, settings, choose: () => brushPanel.current });
   const moveTool = new MoveTool(host);
+  const warpTool = new WarpTool({ ...host, values: () => toolPanel.warp });
   const tools: Record<ToolName, Tool> = {
     brush: brushTool,
     fill: new RegionTool(region, 'fill'),
@@ -632,6 +636,7 @@ async function start(): Promise<void> {
     rect: new SelectTool(selecting, 'rect'),
     selectPen,
     move: moveTool,
+    warp: warpTool,
     pick: new PickTool({ ...host, picked: (color) => colorPanel.set(color) }),
   };
 
@@ -664,6 +669,7 @@ async function start(): Promise<void> {
       : '調整レイヤーには描けません。効かせる場所は、マスクを作って描きます'
     ));
   };
+  /** 動かしたり、ゆがめたりできるか */
   const mayMove = () => {
     const { active, structure: { editMask, selection } } = picture;
     return allow(hidden() ?? locked(!editMask) ?? (movable(active, editMask, selection).layers.length === 0 && '動かせるものがありません'));
@@ -695,10 +701,17 @@ async function start(): Promise<void> {
   window.addEventListener('blur', () => watchAlt(false));
 
   let navigationCursor: string | null = null;
-  /** 移動の道具の、つまみに乗っているかを調べるための位置 */
+  /** つまみに乗っているかを調べたり、大きな輪を出したりするための位置 */
   let pointer: Point = { x: 0, y: 0 };
+  let over = false;
+  const ring = element('ring');
+  canvas.addEventListener('pointerleave', () => {
+    over = false;
+    ring.hidden = true;
+  });
   canvas.addEventListener('pointermove', (e) => {
-    if (toolPanel.tool !== 'move' && !resizePanel.open) return;
+    if (e.pointerType === 'touch' || (!['move', 'warp'].includes(toolPanel.tool) && !resizePanel.open)) return;
+    over = true;
     pointer = { x: e.clientX * devicePixelRatio, y: e.clientY * devicePixelRatio };
     updateCursor();
   });
@@ -709,12 +722,18 @@ async function start(): Promise<void> {
       return;
     }
     const { tool } = toolPanel;
-    const size = brushPanel.currentSettings?.size ?? 1;
+    const size = tool === 'warp' ? toolPanel.warp.size : brushPanel.currentSettings?.size ?? 1;
+    const diameter = (size * view.zoom) / devicePixelRatio;
+    ring.hidden = tool !== 'warp' || !over || diameter <= MOST_CURSOR || navigationCursor !== null || picking || resizePanel.open;
+    if (!ring.hidden) {
+      ring.style.width = ring.style.height = `${diameter}px`;
+      ring.style.translate = `${pointer.x / devicePixelRatio - diameter / 2}px ${pointer.y / devicePixelRatio - diameter / 2}px`;
+    }
     canvas.style.cursor = navigationCursor ?? (tools.fill.busy || tools.wand.busy ? 'progress'
       : resizePanel.open ? resizePanel.cursorAt(pointer)
       : picksWith(altHeld) ? PICK_CURSOR
       : tool === 'move' ? moveTool.cursorAt(pointer)
-      : tool === 'brush' || tool === 'selectPen' ? brushCursor((size * view.zoom) / devicePixelRatio)
+      : ['brush', 'selectPen', 'warp'].includes(tool) ? brushCursor(diameter)
       : 'crosshair');
   };
 
@@ -747,7 +766,7 @@ async function start(): Promise<void> {
       if (Object.values(tools).some((tool) => tool.busy && tool !== next)) return;
       const erases = name === 'brush' && (info.eraserEnd || Boolean(brushPanel.drawing?.brush.erase));
       if (['brush', 'fill'].includes(name) && !mayPaint(erases)) return;
-      if (name === 'move' && !mayMove()) return;
+      if ((name === 'move' || name === 'warp') && !mayMove()) return;
       current = tools[name];
       painting = name === 'fill' || (name === 'brush' && !erases) ? settings.color : null;
       current.begin(sample, info);
@@ -817,9 +836,12 @@ const PICK_CURSOR = (() => {
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 3 21, crosshair`;
 })();
 
+/** カーソルの絵にできる輪の大きさ(CSS ピクセル) */
+const MOST_CURSOR = 120;
+
 /** OS が描くカーソルに輪を使う。画面更新を待たずに動くので、線の遅れを見比べる基準にもなる */
 function brushCursor(diameter: number): string {
-  if (diameter > 120) return 'crosshair';
+  if (diameter > MOST_CURSOR) return 'crosshair';
   const r = Math.max(1.5, diameter / 2);
   const size = Math.ceil(r * 2 + 4);
   const c = size / 2;

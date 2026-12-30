@@ -160,7 +160,7 @@ async function open(settings = {}, address = url, shared = null) {
     async colors(points) {
       const png = await page.screenshot({
         clip: { x: LEFT, y: 0, width: 800, height: 700 },
-        style: '.message, .float, .bar, .popup, #frame { visibility: hidden }',
+        style: '.message, .float, .bar, .popup, #frame, #ring { visibility: hidden }',
       });
       return page.evaluate(async ([b64, all]) => {
         const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
@@ -176,7 +176,7 @@ async function open(settings = {}, address = url, shared = null) {
     async pixels(name) {
       const png = await page.screenshot({
         clip: { x: LEFT, y: 0, width: 800, height: 700 },
-        style: '.message, .float, .bar, .popup, #frame { visibility: hidden }', // 絵の上に重なるものを画素に含めない
+        style: '.message, .float, .bar, .popup, #frame, #ring { visibility: hidden }', // 絵の上に重なるものを画素に含めない
       });
       if (shots && name) writeFileSync(`${shots}/${name}.png`, png);
       const data = await page.evaluate(async (b64) => {
@@ -251,6 +251,12 @@ const polyline = async (app, ...corners) => {
 const BAND = { penSize: 100, eraserSize: 100, minSize: 100, smoothing: 0 };
 /** 上から下までの縦の帯 */
 const column = (x) => Array.from({ length: 21 }, (_, i) => [x, 100 + i * 25, 1]);
+/** その列で、線がある高さの真ん中 */
+const middle = (p, x) => {
+  let [sum, all] = [0, 0];
+  for (let y = 100; y < 600; y++) { sum += y * p.dark(x, y); all += p.dark(x, y); }
+  return sum / all;
+};
 const SHIFT = 8;
 const ALT = 1;
 
@@ -1261,6 +1267,85 @@ const tests = {
     sides(await app.pixels(), [300, 300, 400, 400], '変形した範囲が選ばれている');
     await app.press('b');
     assert.equal(await page.locator('#frame rect').count(), 0, '道具を替えると枠が消える');
+    await app.done();
+  },
+
+  async ゆがみで線を押す() {
+    const app = await open({ ...BLACK, penSize: 20, minSize: 100, smoothing: 0, warp: { size: 200 } });
+    const { page } = app;
+    await app.stroke(line(300, 1));
+    const plain = await app.pixels();
+    await app.press('y');
+    // 押した真ん中はペンに付いてきて、ブラシの外は 1 画素も変わらない
+    await app.drag([400, 300], [400, 360]);
+    const pushed = await app.pixels('warp');
+    near(middle(pushed, 400), middle(plain, 400) + 60, 2, '真ん中');
+    near(middle(pushed, 250), middle(plain, 250), 0, '外');
+    assert.ok(middle(pushed, 350) > 310 && middle(pushed, 350) < 355, 'なだらかにつながる');
+    if (shots) await page.screenshot({ path: `${shots}/warp-ui.png` });
+
+    // 何度押しても、線の縁はぼけない。縁の画素の数で比べる
+    const blurred = (p) => p.gray.filter((v) => v > 12 && v < 243).length;
+    for (let i = 0; i < 5; i++) {
+      await app.drag([400, 360], [400, 300]);
+      await app.drag([400, 300], [400, 360]);
+    }
+    const many = await app.pixels('warp-many');
+    assert.ok(blurred(many) < blurred(pushed) * 1.5, `縁 ${blurred(pushed)} → ${blurred(many)}`);
+    for (let i = 0; i < 10; i++) await app.press('Control+z');
+    same(await app.pixels(), pushed, '1 回ずつ元に戻せる');
+
+    // 元に戻してから押し直しても、続けてやり直しても同じ
+    await app.press('Control+z');
+    same(await app.pixels(), plain, '元に戻す');
+    await app.press('Control+y');
+    same(await app.pixels(), pushed, 'やり直す');
+    await app.press('Control+z');
+    await app.drag([400, 300], [400, 360]);
+    same(await app.pixels(), pushed, '戻して押し直しても、ぼけが増えない');
+    await app.done();
+  },
+
+  async ゆがみは選択範囲とグループに従う() {
+    const app = await open({ ...BLACK, penSize: 20, minSize: 100, smoothing: 0, warp: { size: 200 } });
+    const { page } = app;
+    await app.stroke(line(300, 1));
+    const plain = await app.pixels();
+
+    // 選択範囲の外は変わらない
+    await app.press('m');
+    await app.drag([400, 100], [700, 600]);
+    await app.press('y');
+    await app.drag([400, 300], [400, 360]);
+    await app.press('Control+d');
+    const part = await app.pixels('warp-selection');
+    for (const x of [390, 399]) near(middle(part, x), middle(plain, x), 0, `範囲の外 ${x}`);
+    assert.ok(middle(part, 402) > 350, '範囲の中');
+    await app.press('Control+z', 'Control+z', 'Control+z');
+
+    // グループなら、中のレイヤーをまとめてゆがめ、1 回で戻せる
+    await app.click('layerAdd');
+    await app.press('b');
+    await app.stroke(line(330, 1));
+    const two = await app.pixels();
+    await app.press('Control+g');
+    await app.select('レイヤー 1');
+    await app.dragRow('レイヤー 1', 'グループ 1', 0.5);
+    await app.select('グループ 1');
+    await app.press('y');
+    await app.drag([400, 315], [400, 375]);
+    const both = await app.pixels('warp-group');
+    near(both.width(400, 100, 335), 0, 0.1, '2 本とも元の場所から動く');
+    near(both.width(400, 335, 500), 40, 8, '2 本とも残る'); // 押した所は少し伸びる
+    await app.press('Control+z');
+    same(await app.pixels(), two, 'まとめて戻る');
+
+    // [ と ] は、ゆがみの大きさに効く。ロックしたレイヤーはゆがめない
+    await app.press(']');
+    assert.equal(await page.inputValue('#warp-params [data-param=size]'), '250');
+    await app.click('layerLock');
+    await app.drag([400, 315], [400, 375]);
+    same(await app.pixels(), two, 'ロック');
     await app.done();
   },
 

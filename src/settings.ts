@@ -19,6 +19,8 @@ export interface Settings {
   brushes: Record<string, Partial<BrushSettings>>;
   /** 塗りつぶしと自動選択で共通の設定。変えた項目だけを持つ */
   region: ParamValues;
+  /** ゆがみの設定。変えた項目だけを持つ */
+  warp: ParamValues;
   color: string;
   /** 最近使った色。新しい順 */
   recent: string[];
@@ -49,6 +51,7 @@ const DEFAULTS: Settings = {
   selector: 'pen',
   brushes: {},
   region: {},
+  warp: {},
   color: '#1a1a1f',
   recent: [],
   palette: [

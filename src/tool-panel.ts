@@ -5,6 +5,7 @@ import type { SelectMode } from './selection';
 import { paramValues, type ParamValues, type Settings } from './settings';
 import type { ToolName } from './tool';
 import { element } from './ui';
+import { WARP_PARAMS, type WarpValues } from './warp-tool';
 
 /** 道具ごとに見せる設定。id は index.html のもの */
 const FIELDS: Record<string, ToolName[]> = {
@@ -12,10 +13,12 @@ const FIELDS: Record<string, ToolName[]> = {
   'region-params': ['fill', 'wand'],
   'select-settings': ['wand', 'lasso', 'rect', 'selectPen'],
   'move-settings': ['move'],
+  'warp-settings': ['warp'],
 };
 
 const NAMES: Partial<Record<ToolName, string>> = {
   brush: 'ブラシ', fill: '塗りつぶし', wand: '自動選択', lasso: '投げ縄', rect: '長方形で選ぶ', selectPen: '選択ペン', move: '移動と変形',
+  warp: 'ゆがみ',
 };
 
 /** ブラシ以外の道具の一覧と、その設定 */
@@ -28,6 +31,7 @@ export class ToolPanel {
   private readonly list = element('tool-list');
   private readonly modes = element('select-modes');
   private readonly syncParams: (values: ParamValues) => void;
+  private readonly syncWarp: (values: ParamValues) => void;
 
   constructor(private readonly settings: Settings, private readonly onChange: () => void) {
     this.list.addEventListener('click', (e) => {
@@ -46,6 +50,7 @@ export class ToolPanel {
       settings.region = { ...settings.region, [key]: value };
       this.changed();
     });
+    this.syncWarp = buildParamFields(element('warp-params'), WARP_PARAMS, (key, value) => this.setWarp({ [key]: value }));
     this.render();
   }
 
@@ -56,6 +61,23 @@ export class ToolPanel {
 
   get region(): RegionValues {
     return paramValues(REGION_PARAMS, this.settings.region) as unknown as RegionValues;
+  }
+
+  get warp(): WarpValues {
+    return paramValues(WARP_PARAMS, this.settings.warp) as unknown as WarpValues;
+  }
+
+  /** ゆがみのブラシを大きく・小さくする */
+  stepWarp(direction: 1 | -1): void {
+    const { size } = this.warp;
+    const { min, max } = WARP_PARAMS.size;
+    const step = size < 50 ? 5 : size < 200 ? 10 : 50;
+    this.setWarp({ size: Math.min(max, Math.max(min, size + step * direction)) });
+  }
+
+  private setWarp(patch: ParamValues): void {
+    this.settings.warp = { ...this.settings.warp, ...patch };
+    this.changed();
   }
 
   /** キーを押しながらなら、選んでいるボタンより優先する */
@@ -78,6 +100,7 @@ export class ToolPanel {
     this.modes.querySelector<HTMLElement>('[data-mode=new]')!.hidden = pen;
     for (const id of ['redraw', 'taper-fields']) element(id).hidden = pen;
     this.syncParams(paramValues(REGION_PARAMS, this.settings.region));
+    this.syncWarp(paramValues(WARP_PARAMS, this.settings.warp));
   }
 
   private changed(): void {

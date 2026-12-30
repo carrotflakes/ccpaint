@@ -1,10 +1,14 @@
 import cutCode from './shaders/cut.wgsl?raw';
 import displayCode from './shaders/display.wgsl?raw';
+import fieldCode from './shaders/field.wgsl?raw';
 import flatCode from './shaders/flat.wgsl?raw';
 import fullscreenCode from './shaders/fullscreen.wgsl?raw';
 import placeCode from './shaders/place.wgsl?raw';
+import pushCode from './shaders/push.wgsl?raw';
 import shrinkCode from './shaders/shrink.wgsl?raw';
+import smoothCode from './shaders/smooth.wgsl?raw';
 import strokeCode from './shaders/stroke.wgsl?raw';
+import warpCode from './shaders/warp.wgsl?raw';
 import { IDENTITY, invert, isShift, type Affine } from './affine';
 import { clip, union, type Bounds } from './bounds';
 import { ATOP, Compositor, over, scissor, type AdjustmentProgram, type Image, type PictureInput } from './compositor';
@@ -14,9 +18,12 @@ import { LAYER_FORMAT, STROKE_FORMAT, type BrushProgram, type FilterProgram } fr
 import type { Adjustment, LayerNodes } from './layer-tree';
 import type { Selection } from './selection';
 import { TileStore, type Snapshot } from './tiles';
-import type { Rect, View } from './view';
+import type { Point, Rect, View } from './view';
 
 const MASK_FORMAT: GPUTextureFormat = 'r8unorm';
+/** ゆがみの量は、紙より粗く持つ。1 画素が紙の何 px か */
+const WARP_SCALE = 2;
+const WARP_FORMAT: GPUTextureFormat = 'rg32float';
 /** 少しずつ読み出すとき、続けて使ってよい時間(ミリ秒) */
 const SLICE = 2;
 
@@ -36,6 +43,9 @@ export interface Surface extends Image {
   /** 中身を書き換えるたびに増える。読み出しておいた画素が古くなったかを調べるのに使う */
   revision: number;
 }
+
+/** ゆがみの量。紙の座標ごとに、元の絵のどこを見るかのずれを持つ */
+export type WarpField = GPUTexture;
 
 export interface Pixels {
   width: number;
@@ -123,6 +133,8 @@ export class Renderer {
   private readonly cutPipeline: GPURenderPipeline;
   private readonly shrinkPipeline: GPURenderPipeline;
   private readonly placePipeline: GPURenderPipeline;
+  private readonly pushPipeline: GPURenderPipeline;
+  private readonly warpPipeline: GPURenderPipeline;
 
   private readonly strokeLayout: GPUBindGroupLayout;
   private readonly flatLayout: GPUBindGroupLayout;
@@ -144,6 +156,8 @@ export class Renderer {
   private readonly filterJobs: GPUBuffer[] = [];
 
   private workspace: Workspace | null = null;
+  /** ゆがみの量を書き換えるときの、途中結果 */
+  private warpStep: WarpField | null = null;
   private selection: Selection | null = null;
   /** 選択範囲の縁を、どう変形して表示するか。動かしている途中だけ使う */
   selectionTransform: Affine = IDENTITY;
@@ -202,9 +216,11 @@ export class Renderer {
       fragment: { module, targets: [{ format: target }] },
     });
     this.displayPipeline = simplePipeline(display, format);
-    this.cutPipeline = simplePipeline(shader(cutCode), LAYER_FORMAT);
+    this.cutPipeline = simplePipeline(shader(smoothCode + cutCode), LAYER_FORMAT);
     this.shrinkPipeline = simplePipeline(shader(shrinkCode), LAYER_FORMAT);
     this.placePipeline = simplePipeline(shader(placeCode), LAYER_FORMAT);
+    this.pushPipeline = simplePipeline(shader(fieldCode + pushCode), WARP_FORMAT);
+    this.warpPipeline = simplePipeline(shader(fieldCode + smoothCode + warpCode), LAYER_FORMAT);
 
     this.paperUniform = this.createUniform(16);
     this.styleBuffer = this.createUniform(16);
@@ -234,6 +250,8 @@ export class Renderer {
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | usage,
     });
     this.releaseFilterSteps();
+    this.warpStep?.destroy();
+    this.warpStep = null;
     const stroke = create(STROKE_FORMAT);
     const tail = create(STROKE_FORMAT);
     const picture = create(LAYER_FORMAT, GPUTextureUsage.COPY_SRC);
@@ -326,6 +344,54 @@ export class Renderer {
     target.revision++;
     this.cut(source, target, mask.createView(), matrix, true, area ?? this.whole, rough);
     this.dirty = union(this.dirty, area ?? this.whole);
+  }
+
+  /** どこもずれていない、ゆがみの量を作る */
+  createWarp(): WarpField {
+    return this.device.createTexture({
+      size: [Math.ceil(this.paper.width / WARP_SCALE), Math.ceil(this.paper.height / WARP_SCALE)],
+      format: WARP_FORMAT,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST,
+    });
+  }
+
+  copyWarp(from: WarpField, to: WarpField): void {
+    const encoder = this.device.createCommandEncoder();
+    encoder.copyTextureToTexture({ texture: from }, { texture: to }, [from.width, from.height]);
+    this.device.queue.submit([encoder.finish()]);
+  }
+
+  /** 中心が center に来るまで shift だけ押した分を、ゆがみの量に足す。area は、ブラシが触れる範囲 */
+  pushWarp(field: WarpField, center: Point, shift: Point, radius: number, area: Bounds): void {
+    const step = (this.warpStep ??= this.createWarp());
+    const { left, top, right, bottom } = area;
+    const cells = clip({
+      left: left / WARP_SCALE, top: top / WARP_SCALE, right: right / WARP_SCALE, bottom: bottom / WARP_SCALE,
+    }, field.width, field.height)!;
+    this.device.queue.writeBuffer(this.jobBuffer, 0, new Float32Array([
+      center.x, center.y, shift.x, shift.y, radius, WARP_SCALE, 0, 0,
+    ]));
+    const encoder = this.device.createCommandEncoder();
+    const resources = [{ buffer: this.jobBuffer }, field.createView(), this.paper.selectionView];
+    this.drawOnce(encoder, this.pushPipeline, step.createView(), resources, cells);
+    const origin = [cells.left, cells.top];
+    encoder.copyTextureToTexture(
+      { texture: step, origin }, { texture: field, origin }, [cells.right - cells.left, cells.bottom - cells.top],
+    );
+    this.device.queue.submit([encoder.finish()]);
+  }
+
+  /** base をゆがめた絵のうち、area の中を target に描く。返り値は、captured に、新しく触れたタイルの描く前の画素を足したもの */
+  drawWarp(field: WarpField, base: Surface, target: Surface, area: Bounds, captured: Snapshot | null): Snapshot {
+    const { tiles, selectionView } = this.paper;
+    const encoder = this.device.createCommandEncoder();
+    const fresh = [...tiles.touching(area)].filter((index) => !captured?.tiles.has(index));
+    const added = tiles.capture(encoder, target.texture, fresh);
+    target.revision++;
+    this.drawOnce(encoder, this.warpPipeline, target.view, [field.createView(), base.view, selectionView], area);
+    this.device.queue.submit([encoder.finish()]);
+    this.dirty = union(this.dirty, area);
+    return { tiles: new Map([...(captured?.tiles ?? []), ...added.tiles]) };
   }
 
   createMask(selection: Selection | null): GPUTexture {

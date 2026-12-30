@@ -12,7 +12,7 @@ const ACTIONS = [
   'selectAll', 'deselect', 'invertSelection', 'fillSelection', 'clearSelection',
 ] as const;
 
-const TOOL_KEYS: Record<string, ToolName> = { g: 'fill', w: 'wand', l: 'lasso', m: 'rect', q: 'selectPen', v: 'move' };
+const TOOL_KEYS: Record<string, ToolName> = { g: 'fill', w: 'wand', l: 'lasso', m: 'rect', q: 'selectPen', v: 'move', y: 'warp' };
 
 export interface Actions extends Record<(typeof ACTIONS)[number], () => void> {
   useTool(tool: ToolName): void;

@@ -22,13 +22,19 @@ export interface PaintTarget {
   readonly alphaLocked: boolean;
 }
 
+/** 描き込んだ画素と、その前の中身 */
+export interface PaintedPart {
+  readonly surface: Surface;
+  readonly snapshot: Snapshot;
+}
+
 /** 紙の大きさと位置。x と y は、開いたときの紙の左上から見た、今の紙の左上 */
 interface Sheet extends Rect {
   readonly structure: Structure;
 }
 
 type Command<T> =
-  | { kind: 'paint'; surface: Surface; snapshot: Snapshot; source: T | null }
+  | { kind: 'paint'; parts: readonly PaintedPart[]; source: T | null }
   | { kind: 'structure'; before: Structure; after: Structure }
   | { kind: 'resize'; before: Sheet; after: Sheet };
 
@@ -173,7 +179,12 @@ export class PaintDocument<T> {
 
   /** 描き込んだ後に、その前の画素を渡して履歴に積む */
   painted(surface: Surface, snapshot: Snapshot, source: T | null): void {
-    this.push({ kind: 'paint', surface, snapshot, source });
+    this.paintedAll([{ surface, snapshot }], source);
+  }
+
+  /** 複数のレイヤーへの描き込みを、まとめて 1 回の操作にする */
+  paintedAll(parts: readonly PaintedPart[], source: T | null): void {
+    this.push({ kind: 'paint', parts, source });
   }
 
   undo(): void {
@@ -200,7 +211,7 @@ export class PaintDocument<T> {
   private run(command: Command<T>, side: 'before' | 'after'): void {
     this.beforePreview = null;
     if (command.kind === 'paint') {
-      this.renderer.swap(command.surface, command.snapshot);
+      for (const { surface, snapshot } of command.parts) this.renderer.swap(surface, snapshot);
     } else if (command.kind === 'resize') {
       const { structure, ...sheet } = command[side];
       this.setSheet(sheet);
@@ -236,12 +247,12 @@ export class PaintDocument<T> {
   }
 
   private releaseCommand(command: Command<T>): void {
-    if (command.kind === 'paint') this.renderer.release(command.snapshot);
+    if (command.kind === 'paint') for (const { snapshot } of command.parts) this.renderer.release(snapshot);
   }
 
   private historyBytes(): number {
     const tiles = this.undoStack.reduce(
-      (sum, c) => sum + (c.kind === 'paint' ? c.snapshot.tiles.size * TILE_BYTES : 0),
+      (sum, c) => sum + (c.kind === 'paint' ? c.parts.reduce((n, p) => n + p.snapshot.tiles.size, 0) * TILE_BYTES : 0),
       0,
     );
     const shown = new Set(surfacesOf(this.current.layers));
@@ -259,7 +270,7 @@ export class PaintDocument<T> {
     const reachable = new Set(surfacesOf(this.current.layers));
     for (const command of [...this.undoStack, ...this.redoStack]) {
       if (command.kind === 'paint') {
-        reachable.add(command.surface);
+        for (const { surface } of command.parts) reachable.add(surface);
       } else {
         const { before, after } = command.kind === 'resize'
           ? { before: command.before.structure, after: command.after.structure }
