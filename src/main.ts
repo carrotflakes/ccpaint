@@ -25,6 +25,7 @@ import { movable, MoveTool } from './move-tool';
 import { Navigation } from './navigation';
 import { PickTool } from './pick-tool';
 import { showRecovery } from './recovery-dialog';
+import { ReferencePanel } from './reference-panel';
 import { RegionTool, type RegionHost } from './region-tool';
 import { Renderer } from './renderer';
 import { ResizePanel } from './resize-panel';
@@ -299,6 +300,7 @@ async function start(): Promise<void> {
     if (!accepting() || (files.length === 0 && e.target instanceof HTMLInputElement)) return;
     e.preventDefault();
     if (files.length === 0) notify('クリップボードに画像がありません');
+    else if (referencePanel.hovered) referencePanel.receive(files);
     else void importImages(() => files, files[0].name === 'image.png' ? '貼り付けた画像' : undefined);
   });
 
@@ -308,6 +310,10 @@ async function start(): Promise<void> {
     e.preventDefault();
     const files = [...(e.dataTransfer?.files ?? [])];
     if (!accepting() || files.length === 0) return;
+    if (referencePanel.accepts(e.target)) {
+      referencePanel.receive(files);
+      return;
+    }
     const index = files.findIndex(({ name }) => /\.ora$/i.test(name));
     if (index < 0) {
       void importImages(() => files);
@@ -467,10 +473,12 @@ async function start(): Promise<void> {
       useEraser: () => brushPanel.useKind('eraser'),
       useTool: (tool) => toolPanel.use(tool),
       togglePick: () => setPicking(!picking),
+      toggleReference: () => referencePanel.toggle(),
       stepSize: (direction) => (toolPanel.tool === 'warp' ? toolPanel.stepWarp(direction) : brushPanel.stepSize(direction)),
       shiftPicture: (dx) => {
         view.pan(Math.round(dx * devicePixelRatio), 0);
         viewChanged();
+        referencePanel.sync();
       },
       themeChanged: () => {
         showTheme(settings.theme);
@@ -510,6 +518,19 @@ async function start(): Promise<void> {
   );
 
   const colorPanel = new ColorPanel(settings, () => saveSettings(settings));
+
+  const referencePanel = new ReferencePanel({
+    settings,
+    save: () => saveSettings(settings),
+    freeArea: () => ui.freeArea,
+    pick: pickImages,
+    picks: (alt) => picking || alt,
+    picked: (color) => {
+      colorPanel.set(color);
+      setPicking(false);
+    },
+    notify,
+  });
 
   const toolPanel = new ToolPanel(settings, () => {
     setPicking(false);
@@ -687,13 +708,16 @@ async function start(): Promise<void> {
   const setPicking = (on: boolean) => {
     picking = on;
     element('pick').setAttribute('aria-pressed', String(on));
+    showPicking();
     updateCursor();
   };
   // 選択の道具では、Alt は範囲を削るのに使う
+  const showPicking = () => (element('reference-canvas').style.cursor = picking || altHeld ? PICK_CURSOR : 'grab');
   const picksWith = (alt: boolean) => picking || (alt && ['brush', 'fill'].includes(toolPanel.tool));
   const watchAlt = (held: boolean) => {
     if (held === altHeld) return;
     altHeld = held;
+    showPicking();
     updateCursor();
   };
   window.addEventListener('keydown', (e) => watchAlt(e.altKey));

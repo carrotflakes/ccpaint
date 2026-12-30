@@ -1349,6 +1349,119 @@ const tests = {
     await app.done();
   },
 
+  async 資料を小窓に出す() {
+    const app = await open({ ...BLACK });
+    const { page } = app;
+    await app.stroke(line(600, 1));
+    const plain = await app.pixels();
+    /** 左半分が赤、右半分が青の画像を、窓か絵へドロップする */
+    const drop = (target, colors) => page.evaluate(async ([id, [a, b]]) => {
+      const c = new OffscreenCanvas(400, 200);
+      const g = c.getContext('2d');
+      g.fillStyle = a;
+      g.fillRect(0, 0, 200, 200);
+      g.fillStyle = b;
+      g.fillRect(200, 0, 200, 200);
+      const data = new DataTransfer();
+      data.items.add(new File([await c.convertToBlob()], '資料.png', { type: 'image/png' }));
+      document.getElementById(id).dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+    }, [target, colors]);
+    const box = () => page.locator('#reference').boundingBox();
+    const color = () => page.evaluate(() => JSON.parse(localStorage.getItem('ccpaint.settings')).color);
+    const spot = async (x, y) => {
+      const b = await page.locator('#reference-canvas').boundingBox();
+      return [b.x + b.width * x, b.y + b.height * y];
+    };
+    const shown = async (x, y) => page.evaluate(([u, v]) => {
+      const c = document.getElementById('reference-canvas');
+      return [...c.getContext('2d').getImageData(Math.floor(c.width * u), Math.floor(c.height * v), 1, 1).data];
+    }, [x, y]);
+
+    await app.press('s');
+    assert.equal(await page.isVisible('#reference-empty'), true);
+    await drop('reference-canvas', ['#c02030', '#2040d0']);
+    await page.waitForFunction(() => document.getElementById('reference-empty').hidden);
+    await app.settle();
+    if (shots) await page.screenshot({ path: `${shots}/reference.png` });
+    assert.deepEqual(await app.layerNames(), ['レイヤー 1'], 'レイヤーにはならない');
+    assert.deepEqual(await shown(0.25, 0.5), [192, 32, 48, 255]);
+    assert.deepEqual(await shown(0.75, 0.5), [32, 64, 208, 255]);
+    assert.equal((await shown(0.5, 0.02))[3], 0, '縦横の比を保って、全体が映る');
+
+    // 色を拾う。1 度拾うと、描く操作に戻る
+    await app.press('i');
+    await page.mouse.click(...await spot(0.25, 0.5));
+    assert.equal(await page.getAttribute('#pick', 'aria-pressed'), 'false');
+    await page.keyboard.down('Alt');
+    await page.mouse.click(...await spot(0.75, 0.5));
+    await page.keyboard.up('Alt');
+    await app.settle();
+    const picked = await page.$eval('#color-current', (e) => getComputedStyle(e).backgroundColor);
+    assert.equal(picked, 'rgb(32, 64, 208)');
+    if (await color() !== '#2040d0') assert.fail(`覚えた色 ${await color()}`);
+
+    // 拡大して動かしても、絵の表示も絵も変わらない
+    await page.mouse.move(...await spot(0.25, 0.5));
+    await page.mouse.wheel(0, -600);
+    await app.settle();
+    assert.deepEqual(await shown(0.75, 0.5), [192, 32, 48, 255], 'カーソルの所を中心に大きくなる');
+    await page.mouse.down();
+    await page.mouse.move(...await spot(-1, 0.5), { steps: 4 });
+    await page.mouse.up();
+    await app.settle();
+    assert.deepEqual(await shown(0.75, 0.5), [32, 64, 208, 255], 'ドラッグで動く');
+    await app.click('referenceFit');
+    assert.deepEqual(await shown(0.25, 0.5), [192, 32, 48, 255]);
+
+    // 動かして大きさを変えても、画面の外やパネルの下には行かない
+    const at = await box();
+    await page.mouse.move(at.x + 20, at.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(at.x + 220, at.y + 120, { steps: 3 });
+    await page.mouse.up();
+    const moved = await box();
+    assert.deepEqual([moved.x, moved.y], [at.x + 200, at.y + 100]);
+    await page.mouse.move(moved.x + moved.width - 5, moved.y + moved.height - 5);
+    await page.mouse.down();
+    await page.mouse.move(moved.x + moved.width + 55, moved.y + moved.height + 25, { steps: 3 });
+    await page.mouse.up();
+    const large = await box();
+    assert.deepEqual([large.width, large.height], [moved.width + 60, moved.height + 30]);
+    await page.mouse.move(large.x + 20, large.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(2000, -500, { steps: 3 });
+    await page.mouse.up();
+    const pushed = await box();
+    assert.ok(pushed.x + pushed.width <= LEFT + WIDTH && pushed.y >= 0, `はみ出さない ${JSON.stringify(pushed)}`);
+
+    // 2 枚目を足し、開き直しても残る。外せば消える
+    await drop('reference-canvas', ['#00aa00', '#00aa00']);
+    await page.waitForFunction(() => document.getElementById('reference-count').textContent === '2 / 2');
+    await app.press('s');
+    same(await app.pixels(), plain, '絵は変わらない');
+    await app.press('s', 'Control+z'); // 保存していない変更があると、閉じる前に尋ねられる
+    await page.reload();
+    await page.waitForFunction(() => document.getElementById('reference-count').textContent === '1 / 2');
+    await app.settle();
+    assert.deepEqual(await box(), pushed, '場所と大きさも残る');
+    assert.deepEqual(await shown(0.25, 0.5), [192, 32, 48, 255]);
+    await app.click('referenceNext');
+    await page.waitForFunction(() => document.getElementById('reference-count').textContent === '2 / 2');
+    await app.click('referenceRemove', 'referenceRemove');
+    await page.waitForFunction(() => !document.getElementById('reference-empty').hidden);
+
+    // 左右を入れ替えても、調整のパネルは資料の窓に隠れない
+    await page.evaluate(() => document.getElementById('mirrored').click());
+    await app.press('Control+a');
+    await app.click('adjustSelection', 'adjustSelectionCancel');
+    await app.press('Control+d');
+
+    // 絵の上に落とせば、これまでどおりレイヤーになる
+    await drop('canvas', ['#c02030', '#2040d0']);
+    await page.waitForFunction(() => document.querySelectorAll('#layers .name').length === 2);
+    await app.done();
+  },
+
   async レイヤーの並べ替えと名前() {
     const app = await open(BLACK);
     await app.click('layerAdd', 'layerAdd');

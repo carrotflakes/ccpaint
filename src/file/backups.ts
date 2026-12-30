@@ -1,6 +1,7 @@
 /** 自動保存した絵の置き場所。ブラウザの中の保存領域を使い、利用者のファイルには触らない */
 import type { Pixels } from '../renderer';
 import type { DiskFile } from './disk';
+import { openStore } from './store';
 
 export interface Backup {
   id: string;
@@ -13,7 +14,7 @@ export interface Backup {
   ora: Blob;
 }
 
-const STORE = 'backups';
+const transact = openStore('ccpaint', 'backups');
 
 export async function putBackup(backup: Backup): Promise<void> {
   await transact('readwrite', (store) => store.put(backup));
@@ -40,30 +41,5 @@ export function holdBackup(id: string): Promise<boolean> {
       resolve(true);
       return new Promise<never>(() => {});
     }).catch(() => resolve(false));
-  });
-}
-
-let database: Promise<IDBDatabase> | null = null;
-
-function open(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open('ccpaint', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: 'id' });
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-/** 途中で落ちても、前の内容か新しい内容のどちらかが丸ごと残る */
-async function transact<T>(mode: IDBTransactionMode, act: (store: IDBObjectStore) => IDBRequest): Promise<T> {
-  const db = await (database ??= open().catch((error: unknown) => {
-    database = null;
-    throw error;
-  }));
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE, mode, { durability: 'strict' });
-    const request = act(transaction.objectStore(STORE));
-    transaction.oncomplete = () => resolve(request.result as T);
-    transaction.onabort = () => reject(transaction.error ?? new Error('保存領域に書き込めません'));
   });
 }

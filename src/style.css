@@ -359,7 +359,28 @@ section + section { border-top: 1px solid var(--line); }
 }
 
 /* 白い紙の上でも、縁が分かるようにする */
-.light :is(.bar, .float) { box-shadow: 0 0 0 1px var(--line); }
+.light :is(.bar, .float, #reference) { box-shadow: 0 0 0 1px var(--line); }
+
+#reference {
+  position: fixed;
+  z-index: 0; /* フィルタなどのパネルを隠さない */
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 6px 24px var(--shadow);
+}
+#reference-bar { display: flex; align-items: center; gap: 8px; padding-left: 14px; cursor: move; touch-action: none; }
+#reference-bar .note { margin: 0; font-variant-numeric: tabular-nums; }
+#reference .spacer { flex: 1; }
+#reference .tool { width: 40px; height: 40px; }
+#reference-bar .tool { margin-left: -8px; }
+#reference-body { position: relative; flex: 1; min-height: 0; background: var(--outside); }
+#reference-canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+#reference-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 20px; color: var(--text); text-align: center; pointer-events: none; }
+#reference-foot { display: flex; padding: 0 4px; }
+#reference-corner { position: absolute; right: 0; bottom: 0; width: 40px; height: 40px; cursor: nwse-resize; touch-action: none; }
+#reference-corner::after { content: ''; position: absolute; right: 9px; bottom: 9px; width: 11px; height: 11px; border: solid var(--muted); border-width: 0 2px 2px 0; }
 
 #color-popover { top: 8px; right: calc(var(--side) + 8px); width: 288px; }
 #color-field {

@@ -1,11 +1,14 @@
-/** 画像を読む。紙より大きければ、縦横の比を保って収まるように縮める */
-export async function readImage(file: File, width: number, height: number): Promise<{ bitmap: ImageBitmap; shrunk: boolean }> {
-  let bitmap: ImageBitmap;
+export async function decodeImage(file: File): Promise<ImageBitmap> {
   try {
-    bitmap = await createImageBitmap(file);
+    return await createImageBitmap(file);
   } catch {
     throw new Error(`「${file.name}」は画像として読めません`);
   }
+}
+
+/** 画像を読む。紙より大きければ、縦横の比を保って収まるように縮める */
+export async function readImage(file: File, width: number, height: number): Promise<{ bitmap: ImageBitmap; shrunk: boolean }> {
+  const bitmap = await decodeImage(file);
   const scale = Math.min(1, width / bitmap.width, height / bitmap.height);
   if (scale === 1) return { bitmap, shrunk: false };
   const small = await createImageBitmap(bitmap, {

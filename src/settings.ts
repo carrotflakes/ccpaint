@@ -37,6 +37,8 @@ export interface Settings {
   /** 道具を右、パネルを左に置くか */
   mirrored: boolean;
   theme: 'dark' | 'light';
+  /** 資料の窓。場所と大きさは CSS ピクセル */
+  reference: { open: boolean; x: number; y: number; width: number; height: number };
   /** Windows アプリで拡張を読むフォルダ。空なら標準の場所 */
   extensionFolder: string;
   /** 前回「新規」で選んだ紙の大きさ(px) */
@@ -65,6 +67,7 @@ const DEFAULTS: Settings = {
   panelTouch: 'auto',
   mirrored: false,
   theme: 'dark',
+  reference: { open: false, x: 0, y: 0, width: 320, height: 320 }, // パネルに隠れない所まで寄せて置く
   extensionFolder: '',
   paperWidth: 2400,
   paperHeight: 1600,
@@ -87,6 +90,8 @@ export function loadSettings(): Settings {
       }
     }
     if (!('brushes' in saved)) settings.brushes = migrate(saved);
+    const { open, ...box } = { ...DEFAULTS.reference, ...settings.reference };
+    settings.reference = Object.values(box).every(Number.isFinite) ? { ...box, open: open === true } : { ...DEFAULTS.reference };
     for (const key of ['recent', 'palette'] as const) {
       const colors: unknown = settings[key];
       settings[key] = Array.isArray(colors) ? colors.filter((c) => typeof c === 'string' && /^#[0-9a-f]{6}$/.test(c)) : DEFAULTS[key];

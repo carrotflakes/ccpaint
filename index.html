@@ -20,6 +20,10 @@
       <symbol id="i-select-pen" viewBox="0 0 24 24"><path stroke-dasharray="3 2.5" d="M14 20H7a4 4 0 0 1 0-8h2" /><path d="M10 15c.5-3 1.500-4.500 3-6l4-4 4 4-4 4c-1.500 1.500-3.500 2-7 2z" /></symbol>
       <symbol id="i-move" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" /></symbol>
       <symbol id="i-warp" viewBox="0 0 24 24"><path d="M4 5c4 0 5 3 9 3s4-3 7-3M4 12c4 0 6 5 10 5s3-5 6-5M4 19h16M13 10v4M11.500 12.500 13 14l1.500-1.500" /></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></symbol>
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" /></symbol>
+      <symbol id="i-next" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6" /></symbol>
+      <symbol id="i-image" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4" /><circle cx="15" cy="9" r="1.3" /></symbol>
       <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 6 4 11l5 5M4 11h10a5 5 0 0 1 0 10h-2" /></symbol>
       <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 6 5 5-5 5M20 11H10a5 5 0 0 0 0 10h2" /></symbol>
       <symbol id="i-pick" viewBox="0 0 24 24"><path d="m4 20 1-4 8-8 3 3-8 8zM12 7l5 5M14 8l3-4c2-2 5 1 3 3l-4 3" /></symbol>
@@ -205,6 +209,7 @@
       </section>
       <section>
         <h2>画面</h2>
+        <button id="referenceToggle" class="wide" title="S"></button>
         <label class="check"><input id="lightTheme" type="checkbox" />明るい配色にする</label>
       </section>
       <section>
@@ -290,6 +295,26 @@
         <button id="resizeCancel" title="Esc">やめる</button>
         <button id="resizeApply" title="Enter">決定</button>
       </div>
+    </aside>
+    <aside id="reference" aria-label="資料" hidden>
+      <div id="reference-bar">
+        <span>資料</span><span id="reference-count" class="note"></span><span class="spacer"></span>
+        <button id="referencePrevious" class="tool" title="前の資料" aria-label="前の資料"><svg><use href="#i-back" /></svg></button>
+        <button id="referenceNext" class="tool" title="次の資料" aria-label="次の資料"><svg><use href="#i-next" /></svg></button>
+        <button id="referenceAdd" class="tool" title="画像を足す。ファイルのドラッグや、この窓の上での貼り付け(Ctrl+V)でもよい" aria-label="資料を足す"><svg><use href="#i-image" /></svg></button>
+        <button id="referenceClose" class="tool" title="閉じる(S)。資料は残る" aria-label="資料の窓を閉じる"><svg><use href="#i-close" /></svg></button>
+      </div>
+      <div id="reference-body">
+        <canvas id="reference-canvas"></canvas>
+        <p id="reference-empty" class="note">参考にする画像を、ここにドラッグするか、上の画像のボタンで選びます。</p>
+      </div>
+      <div id="reference-foot">
+        <button id="referenceZoomOut" class="tool" title="縮小(ホイール)" aria-label="資料を縮小"><svg><use href="#i-minus" /></svg></button>
+        <button id="referenceZoomIn" class="tool" title="拡大(ホイール)" aria-label="資料を拡大"><svg><use href="#i-plus" /></svg></button>
+        <button id="referenceFit" class="tool" title="全体を表示" aria-label="資料の全体を表示"><svg><use href="#i-fit" /></svg></button>
+        <button id="referenceRemove" class="tool" title="この資料を外す。元のファイルは消えない" aria-label="この資料を外す"><svg><use href="#i-trash" /></svg></button>
+      </div>
+      <span id="reference-corner" title="大きさを変える"></span>
     </aside>
     <div id="notice" class="message" role="status" hidden></div>
     <div id="error" class="message" role="alert" hidden></div>

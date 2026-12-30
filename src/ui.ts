@@ -22,6 +22,8 @@ export interface Actions extends Record<(typeof ACTIONS)[number], () => void> {
   stepSize(direction: 1 | -1): void;
   /** 絵を横にずらす(CSS ピクセル) */
   shiftPicture(dx: number): void;
+  /** 資料の窓を開く・閉じる */
+  toggleReference(): void;
   themeChanged(): void;
 }
 
@@ -77,7 +79,7 @@ export class Ui {
     element('pick').addEventListener('click', () => actions.togglePick());
     const menu = element('menu');
     const popups = [menu, element('view-menu'), element('color-popover'), element('brush-popover'), element('layer-menu')];
-    for (const panel of [...this.panels, ...popups, element('selection-bar'), element('adjust-panel'), element('resize-panel'), element('selection-panel')]) {
+    for (const panel of [...this.panels, ...popups, element('selection-bar'), element('adjust-panel'), element('resize-panel'), element('selection-panel'), element('reference')]) {
       // 操作後にフォーカスが残ると、次のキー操作がスライダーに効いてしまう
       panel.addEventListener('change', () => blur());
       panel.addEventListener('click', (e) => {
@@ -169,6 +171,7 @@ export class Ui {
     else if (key === ']') this.actions.stepSize(1);
     else if (key === 'r') this.actions.redraw();
     else if (key === 'i') this.actions.togglePick();
+    else if (key === 's') this.actions.toggleReference();
     else if (key in TOOL_KEYS) this.actions.useTool(TOOL_KEYS[key]);
     else if (key === 'delete' || key === 'backspace') this.actions.clearSelection();
     else if (key === 'h') this.actions.flip();
