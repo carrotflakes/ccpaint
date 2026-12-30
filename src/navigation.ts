@@ -15,8 +15,6 @@ export interface NavigationHost {
 const SNAP = (3 * Math.PI) / 180;
 /** 2 本指の操作で、拡大や移動のついでに回ってしまわないための遊び */
 const TOUCH_ROTATION_SLACK = (8 * Math.PI) / 180;
-/** ペンを使った直後の指は、画面に置いた手とみなす(ms) */
-const PALM_GUARD = 500;
 /** 指を付けてから全部離すまでがこれより短く、ほとんど動いていなければ、たたいたとみなす */
 const TAP_TIME = 350; // ms
 const TAP_DISTANCE = 12; // CSS ピクセル
@@ -32,7 +30,10 @@ export class Navigation {
   private pinch: { a: number; b: number; from: [Point, Point]; start: View; turned: boolean } | null = null;
   /** たたいたかもしれない指。最初の 1 本が付いたときから数える */
   private tap: { time: number; from: Map<number, Point>; start: View } | null = null;
-  /** 時刻はすべて、処理した時ではなく操作した時で比べる。混んでいて処理が遅れても、判定が変わらない */
+  /**
+   * 最後にペンが画面に付いていた時刻。
+   * 時刻はすべて、処理した時ではなく操作した時で比べる。混んでいて処理が遅れても、判定が変わらない
+   */
   private lastPen = -Infinity;
 
   constructor(private readonly host: NavigationHost, private readonly setCursor: (cursor: string | null) => void) {
@@ -78,7 +79,10 @@ export class Navigation {
       this.touchDown(e);
       return;
     }
-    if (e.pointerType === 'pen') this.lastPen = e.timeStamp;
+    if (e.pointerType === 'pen') {
+      this.lastPen = e.timeStamp;
+      this.pinch = null; // 描いている間に手がずれた分だけ、描き終えたときに表示が跳ばないようにする
+    }
     if (this.host.isBusy() || this.drag) return;
     const mode = e.button === 1 ? 'pan' : e.button === 0 ? this.mode : null;
     if (!mode) return;
@@ -90,11 +94,11 @@ export class Navigation {
   }
 
   private onMove(e: PointerEvent): void {
-    if (e.pointerType === 'pen') this.lastPen = e.timeStamp;
     if (e.pointerType === 'touch') {
       this.touchMove(e);
       return;
     }
+    if (e.pointerType === 'pen' && e.buttons !== 0) this.lastPen = e.timeStamp;
     if (this.drag?.pointerId !== e.pointerId) return;
     e.stopImmediatePropagation();
     const { mode, from, start } = this.drag;
@@ -124,12 +128,12 @@ export class Navigation {
   }
 
   private touchDown(e: PointerEvent): void {
-    if (e.timeStamp - this.lastPen < PALM_GUARD || this.host.isBusy()) return;
+    if (this.host.isBusy()) return;
     if (this.touches.size === 0) {
       this.tap = { time: e.timeStamp, from: new Map(), start: new View().copy(this.host.view) };
     }
-    this.touches.set(e.pointerId, this.point(e));
     this.tap?.from.set(e.pointerId, this.point(e));
+    this.touches.set(e.pointerId, this.point(e));
     if (this.touches.size !== 2) {
       this.pinch = null; // 3 点以上は手のひらの可能性が高い
       return;
@@ -139,11 +143,11 @@ export class Navigation {
   }
 
   private touchMove(e: PointerEvent): void {
-    if (!this.touches.has(e.pointerId)) return;
     const point = this.point(e);
-    this.touches.set(e.pointerId, point);
     const from = this.tap?.from.get(e.pointerId);
     if (from && Math.hypot(point.x - from.x, point.y - from.y) > TAP_DISTANCE * devicePixelRatio) this.tap = null;
+    if (!this.touches.has(e.pointerId)) return;
+    this.touches.set(e.pointerId, point);
     if (!this.pinch || this.host.isBusy()) return;
     const { a, b, from: [a0, b0], start } = this.pinch;
     const a1 = this.touches.get(a)!;

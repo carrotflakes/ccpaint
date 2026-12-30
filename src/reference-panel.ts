@@ -29,8 +29,6 @@ export interface ReferenceHost {
 const MARGIN = 12;
 const LEAST = { width: 200, height: 160 };
 const ZOOM_STEP = Math.SQRT2;
-/** ペンを使った直後の指は、画面に置いた手とみなす(ms) */
-const PALM_GUARD = 500;
 
 const store = openStore('ccpaint-references', 'images');
 
@@ -43,7 +41,6 @@ export class ReferencePanel {
   private index = 0;
   private shown: { id: string; bitmap: ImageBitmap } | null = null;
   private frame = 0;
-  private lastPen = -Infinity;
   /** 画像の上で押している指やペン */
   private readonly touches = new Map<number, Point>();
   private picking = false;
@@ -68,9 +65,6 @@ export class ReferencePanel {
       ...start, width: Math.max(LEAST.width, start.width + dx), height: Math.max(LEAST.height, start.height + dy),
     }));
     window.addEventListener('resize', () => this.place());
-    window.addEventListener('pointermove', (e) => {
-      if (e.pointerType === 'pen') this.lastPen = e.timeStamp;
-    }, true);
     new ResizeObserver(([entry]) => {
       const { inlineSize, blockSize } = entry.devicePixelContentBoxSize[0];
       if (inlineSize === 0 || blockSize === 0) return; // 閉じている
@@ -169,7 +163,7 @@ export class ReferencePanel {
       return { x: (e.clientX - rect.left) * (canvas.width / rect.width), y: (e.clientY - rect.top) * (canvas.height / rect.height) };
     };
     canvas.addEventListener('pointerdown', (e) => {
-      if (e.button > 1 || (e.pointerType === 'touch' && e.timeStamp - this.lastPen < PALM_GUARD)) return;
+      if (e.button > 1) return;
       e.preventDefault();
       canvas.setPointerCapture(e.pointerId);
       if (e.button === 0 && touches.size === 0 && this.host.picks(e.altKey)) {

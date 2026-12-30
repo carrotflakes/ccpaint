@@ -544,12 +544,11 @@ const tests = {
       await app.settle();
     };
     const two = [[300, 500], [420, 480]];
-    // ペンを離した直後に触れても、画面に置いた手とみなす
+    // ペンを離してすぐにたたく。400 に重ねて引いた 5 本目だけが戻る
     await Promise.all([app.stroke(line(400, 1), { wait: false }), tap(two)]);
-    assert.equal(await lines(), 4, 'ペンの直後は無視する');
-    await app.press('Control+z');
+    assert.equal(await lines(), 4);
+    assert.equal(await page.isDisabled('#redo'), false, 'ペンを離してすぐに元に戻せる');
 
-    await page.waitForTimeout(600);
     const view = await page.textContent('#view-state');
     await tap(two, [[304, 503], [422, 476]]); // わずかにずれても、たたいたとみなす
     assert.equal(await lines(), 3);
@@ -584,8 +583,8 @@ const tests = {
     const late = (events) => page.evaluate((list) => {
       const canvas = document.getElementById('canvas');
       const now = performance.now();
-      for (const [type, pointerType, pointerId, ago] of list) {
-        const event = new PointerEvent(type, { pointerType, pointerId, clientX: 300 + pointerId * 60, clientY: 500, bubbles: true });
+      for (const [type, pointerType, pointerId, ago, buttons = 0] of list) {
+        const event = new PointerEvent(type, { pointerType, pointerId, buttons, clientX: 300 + pointerId * 60, clientY: 500, bubbles: true });
         Object.defineProperty(event, 'timeStamp', { value: now - ago });
         canvas.dispatchEvent(event);
         const until = performance.now() + 150;
@@ -596,11 +595,43 @@ const tests = {
       ['pointerdown', 'touch', 11, ago], ['pointerdown', 'touch', 12, ago - 10],
       ['pointerup', 'touch', 11, ago - 80], ['pointerup', 'touch', 12, ago - 90],
     ];
-    await late([['pointermove', 'pen', 10, 1200], ...Array(4).fill(['pointermove', 'mouse', 1, 1190]), ...tapAt(1100)]);
-    assert.equal(await lines(), 2, 'ペンの直後に触れた手は、遅れて届いても無視する');
-    await page.waitForTimeout(600);
+    await late([...tapAt(1100).slice(0, 2), ['pointermove', 'pen', 10, 1050, 1], ...tapAt(1100).slice(2)]);
+    assert.equal(await lines(), 2, '触れている間にペンで描いていたら、置いた手とみなす');
     await late(tapAt(100));
     assert.equal(await lines(), 1, '処理が遅れても、すばやくたたいたと分かる');
+
+    // ペンをかざしている間
+    const pen = (type, buttons = 0) => page.evaluate(([t, b]) => {
+      document.getElementById('canvas').dispatchEvent(new PointerEvent(t, {
+        pointerType: 'pen', pointerId: 10, buttons: b, clientX: 500, clientY: 300, bubbles: true,
+      }));
+    }, [type, buttons]);
+    const hoverTap = (points, moved = points) => Promise.all([
+      pen('pointermove'),
+      touch('touchStart', points.slice(0, 1)),
+      touch('touchStart', points),
+      pen('pointermove'),
+      touch('touchMove', moved),
+      touch('touchEnd', []),
+    ]).then(app.settle);
+    await hoverTap(three);
+    assert.equal(await lines(), 2, 'ペンをかざしながら、3 本指でやり直せる');
+    await hoverTap(two);
+    assert.equal(await lines(), 1, 'ペンをかざしながら、2 本指で元に戻せる');
+    const before = await page.textContent('#view-state');
+    await hoverTap(two, [[200, 500], [520, 480]]);
+    const moved = await page.textContent('#view-state');
+    assert.notEqual(moved, before, 'ペンをかざしながら、2 本指で動かせる');
+
+    // 手を置いたまま描いて、その間に手がずれても、表示は動かない
+    await touch('touchStart', two);
+    await app.stroke([[500, 300, 1], [520, 300, 1]], { release: false, wait: false });
+    await touch('touchMove', [[200, 500], [520, 480]]);
+    await app.release(520, 300);
+    await touch('touchMove', [[190, 500], [530, 480]]);
+    await touch('touchEnd', []);
+    await app.settle();
+    assert.equal(await page.textContent('#view-state'), moved, '描いた後に表示が跳ばない');
     await app.done();
   },
 
@@ -1456,7 +1487,7 @@ const tests = {
     await app.click('adjustSelection', 'adjustSelectionCancel');
     await app.press('Control+d');
 
-    // 絵の上に落とせば、これまでどおりレイヤーになる
+    // 絵の上に落とすと、レイヤーになる
     await drop('canvas', ['#c02030', '#2040d0']);
     await page.waitForFunction(() => document.querySelectorAll('#layers .name').length === 2);
     await app.done();
